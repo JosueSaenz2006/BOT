@@ -1,31 +1,21 @@
 """Editores visuales de pasos y secuencias. Se guardan solo al confirmar."""
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk
 from dataclasses import replace
 from pathlib import Path
 
 import cv2 as cv
 import vision
-from rutinas import (RECURSOS, TIPOS, VISUALES, ESCRITURAS, Paso, Rutina, leer_png,
+from rutinas import (TIPOS, VISUALES, ESCRITURAS, Paso, Rutina, leer_png,
                      catalogo, clave, secuencia, desde_texto)
 from estilo import (FONDO, PANEL, ALTO, LETRA, SUAVE, MENTA, ORO, px, fuente, bloque,
                     etiqueta, boton, campo, objetivo, punto_canvas)
 
 
-class Dialogo:
+class VistaEditor:
     def __init__(self, panel, titulo, ancho, alto, accion):
         self.panel = panel
-        self.win = tk.Toplevel(panel.root, bg=PANEL)
-        self.win.title(titulo)
-        self.win.transient(panel.root)
-        self.win.protocol("WM_DELETE_WINDOW", self.cancelar)
-        self.win.bind("<Escape>", lambda _: self.cancelar())
-        w, h = px(ancho), px(alto)
-        x = max(0, (self.win.winfo_screenwidth()-w)//2)
-        y = max(0, (self.win.winfo_screenheight()-h)//2-20)
-        self.win.geometry(f"{w}x{h}+{x}+{y}")
-        self.win.resizable(False, False)
-        self.win.grab_set()
+        self.win = panel.tarjeta(ancho, alto, self.aplicar)
         self.area = bloque(self.win)
         self.area.pack(fill="both", expand=True, padx=px(24), pady=px(20))
         encabezado = bloque(self.area)
@@ -37,25 +27,24 @@ class Dialogo:
         self.pie.pack(side="bottom", fill="x", pady=(px(10), 0))
         boton(self.pie, accion, self.aplicar, True).pack(side="right")
         boton(self.pie, "Cancelar", self.cancelar).pack(side="right", padx=px(10))
-        self.win.bind("<Control-Return>", lambda _: self.aplicar())
 
     def cancelar(self):
-        self.win.destroy()
+        self.panel.volver()
 
     def aplicar(self):
         try:
             rutina, idx = self.resultado()
             self.panel.persistir(rutina, idx)
         except (ValueError, OSError, TypeError, cv.error, RecursionError) as exc:
-            return messagebox.showwarning("Revisa los datos", str(exc)[:350], parent=self.win)
-        self.win.destroy()
+            return self.panel.informar("Revisa los datos", str(exc)[:350])
+        self.panel.volver()
 
     def texto(self, parent, **kwargs):
         return tk.Text(parent, bg=FONDO, fg=LETRA, insertbackground=MENTA, selectbackground=ALTO,
                        relief="flat", undo=True, padx=px(10), pady=px(8), **kwargs)
 
 
-class CrearRutina(Dialogo):
+class CrearRutina(VistaEditor):
     def __init__(self, panel, anexar=False):
         self.anexar = anexar
         super().__init__(panel, "Añadir botones" if anexar else "Nueva rutina", 748, 524,
@@ -101,8 +90,9 @@ class CrearRutina(Dialogo):
         boton(self.pie, "Añadir PNG", self.importar, tam=13).pack(side="left", padx=px(8))
 
     def importar(self):
-        rutas = filedialog.askopenfilenames(parent=self.win, initialdir=RECURSOS,
-                                            title="Botones de VISION-bot", filetypes=[("Imagen PNG", "*.png")])
+        return self.panel.elegir_png(self.importar_rutas, varios=True)
+
+    def importar_rutas(self, rutas):
         if not rutas:
             return
         nuevos = {}
@@ -119,7 +109,7 @@ class CrearRutina(Dialogo):
                     nombre = f"{base} ({n})"
                 nuevos[clave(nombre)] = Paso(nombre, img, (w//2, h//2))
         except (OSError, ValueError, cv.error) as exc:
-            return messagebox.showwarning("Revisa los PNG", str(exc), parent=self.win)
+            return self.panel.informar("Revisa los PNG", str(exc))
         self.opciones.update(nuevos)
         for paso in nuevos.values():
             self.lista.insert("end", paso.nombre)
@@ -165,7 +155,7 @@ class CrearRutina(Dialogo):
         return r, idx
 
 
-class EditorPaso(Dialogo):
+class EditorPaso(VistaEditor):
     def __init__(self, panel, nuevo=False, punto=None):
         self.nuevo = nuevo
         self.idx = min(panel.indice+1, len(panel.rutina.pasos)) if nuevo else panel.indice
@@ -335,27 +325,23 @@ class EditorPaso(Dialogo):
         self.actualizar()
 
     def importar(self):
-        ruta = filedialog.askopenfilename(parent=self.win, initialdir=RECURSOS,
-                                          title="Recorte dentro de VISION-bot", filetypes=[("Imagen PNG", "*.png")])
+        return self.panel.elegir_png(self.importar_ruta)
+
+    def importar_ruta(self, ruta):
         if not ruta:
             return
         try:
             img = leer_png(Path(ruta))
         except (OSError, ValueError, cv.error) as exc:
-            return messagebox.showwarning("PNG", str(exc), parent=self.win)
+            return self.panel.informar("Revisa el PNG", str(exc))
         h, w = img.shape[:2]
         self.recibido(Paso(Path(ruta).stem, img, (w//2, h//2)))
 
     def capturar(self):
-        self.win.grab_release()
-        self.win.withdraw()
         self.panel.retorno_captura = self.recibido
         self.panel.iniciar("capturar", solo_punto=self.modo == "punto")
 
     def recibido(self, paso):
-        self.win.deiconify()
-        self.win.lift()
-        self.win.grab_set()
         if paso is None:
             return
         if self.modo == "punto" and paso.posicion is not None:
@@ -398,10 +384,11 @@ class EditorPaso(Dialogo):
         return rutina, self.idx
 
 
-class EditorJSON(Dialogo):
+class EditorJSON(VistaEditor):
     def __init__(self, panel):
-        super().__init__(panel, "Editar JSON", 770, 600, "Validar y guardar")
         self.base = panel.borrador()
+        contenido = self.base.texto(True)
+        super().__init__(panel, "Editar JSON", 770, 600, "Validar y guardar")
         self.etapa.config(text="VERSIÓN 2")
         etiqueta(self.area, "X e Y se escriben como [x, y]. Las imágenes se resuelven dentro de datos/imagenes.",
                  14, SUAVE).pack(anchor="w", pady=(0, px(8)))
@@ -412,7 +399,7 @@ class EditorJSON(Dialogo):
         scroll.pack(side="right", fill="y")
         self.codigo.config(yscrollcommand=scroll.set)
         self.codigo.pack(fill="both", expand=True)
-        self.codigo.insert("1.0", self.base.texto(True))
+        self.codigo.insert("1.0", contenido)
         self.codigo.edit_reset()
         self.codigo.focus_set()
         self.nombre_archivo = self.base.archivo.name if self.base.archivo else "Se guardará como una copia."

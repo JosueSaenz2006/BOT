@@ -40,8 +40,7 @@ firma(u, "SetWindowsHookExW", PTR, c.c_int, HOOK, PTR, w.DWORD)
 firma(u, "CallNextHookEx", LONG_PTR, PTR, c.c_int, w.WPARAM, w.LPARAM)
 firma(u, "UnhookWindowsHookEx", w.BOOL, PTR)
 firma(u, "SendInput", w.UINT, w.UINT, PTR, c.c_int)
-firma(u, "GetWindowLongW", w.LONG, w.HWND, c.c_int)
-firma(u, "SetWindowLongW", w.LONG, w.HWND, c.c_int, w.LONG)
+firma(u, "GetWindowRect", w.BOOL, w.HWND, PTR)
 firma(u, "SetWindowPos", w.BOOL, w.HWND, w.HWND, c.c_int, c.c_int, c.c_int, c.c_int, w.UINT)
 
 
@@ -82,12 +81,16 @@ def posicion(hwnd):
     return pt.x, pt.y, rect.right, rect.bottom
 
 
-def flotante(widget, x, y):
-    hwnd = raiz(widget.winfo_id())
-    estilo = u.GetWindowLongW(hwnd, -20)
-    # WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT
-    u.SetWindowLongW(hwnd, -20, estilo | 0x080000A0)
-    u.SetWindowPos(hwnd, PTR(-1), x, y, 0, 0, 0x51)
+def apartar(root, x, y):
+    """Mover la ventana compacta si tapa el objetivo sin quitar el foco al destino."""
+    hwnd = raiz(root.winfo_id())
+    rect = w.RECT()
+    if not u.GetWindowRect(hwnd, c.byref(rect)):
+        return
+    if rect.left-24 <= x < rect.right+24 and rect.top-24 <= y < rect.bottom+24:
+        alto = root.winfo_screenheight()
+        arriba = 12 if y > alto//2 else alto - (rect.bottom-rect.top) - 85
+        u.SetWindowPos(hwnd, None, 12, max(0, arriba), 0, 0, 0x15)
 
 
 class Ventana:

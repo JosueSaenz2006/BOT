@@ -1,11 +1,11 @@
 """Panel nativo de Windows. Tk vive en el hilo principal y las sesiones en otro hilo."""
+from dataclasses import replace
 from queue import Queue, Empty
 import threading
 import tkinter as tk
-from tkinter import messagebox, simpledialog, ttk
+from tkinter import ttk
 
 import cv2 as cv
-from dataclasses import replace
 
 import vision
 import asistente
@@ -18,61 +18,54 @@ import estilo
 from estilo import (FONDO, PANEL, ALTO, LINEA, LETRA, SUAVE, MENTA, TINTA, AZUL, ORO, ROJO, SELEC,
                     px, fuente, bloque, etiqueta, boton, campo, check, foto, objetivo, insignia)
 from edicion import EditorPaso, EditorJSON, CrearRutina
+from navegacion import Navegacion
 
 
-class Aviso:
-    def __init__(self, root):
-        self.win = tk.Toplevel(root, bg=PANEL)
-        self.win.overrideredirect(True)
-        self.win.geometry(f"{px(524)}x{px(122)}+14+14")
-        self.win.attributes("-topmost", True)
-        bloque(self.win, MENTA, width=px(4)).pack(side="left", fill="y")
-        self.img = tk.Canvas(self.win, width=px(185), height=px(94), bg=FONDO, highlightthickness=0)
-        self.img.pack(side="right", padx=px(10))
-        txt = bloque(self.win)
-        txt.pack(expand=True, fill="both", padx=(px(14), 0), pady=px(9))
-        self.titulo = etiqueta(txt, "Preparando…", 15, MENTA, True, anchor="w")
+class VistaCompacta:
+    """Durante una sesión externa se redimensiona la misma ventana de Tk."""
+    def __init__(self, panel, pagina):
+        self.root = root = panel.root
+        self.anterior = root.state()
+        self.titulo_anterior = root.title()
+        self.minimo = root.minsize()
+        self.encima = root.attributes("-topmost")
+        if self.anterior != "normal":
+            root.state("normal")
+            root.update_idletasks()
+        self.geometria = root.geometry()
+        self.ancho, self.alto = px(585), px(198)
+        root.minsize(self.ancho, self.alto)
+        root.title("Vision Bot   ·   Sesión en curso")
+        root.attributes("-topmost", True)
+        root.geometry(f"{self.ancho}x{self.alto}+14+14")
+        cuerpo = bloque(pagina, PANEL, borde=True)
+        cuerpo.pack(fill="both", expand=True, padx=px(8), pady=px(8))
+        pie = bloque(cuerpo)
+        pie.pack(side="bottom", fill="x", padx=px(14), pady=(0, px(9)))
+        boton(pie, "Detener  ·  F10", panel.cancelar, tam=13, padx=11, pady=5).pack(side="right")
+        self.posicion = etiqueta(pie, "", 13, SUAVE, anchor="w")
+        self.posicion.pack(side="left", fill="x", expand=True)
+        self.img = tk.Canvas(cuerpo, width=px(195), height=px(100), bg=FONDO, highlightthickness=0)
+        self.img.pack(side="right", padx=px(14))
+        txt = bloque(cuerpo)
+        txt.pack(expand=True, fill="both", padx=(px(16), 0), pady=px(12))
+        self.titulo = etiqueta(txt, "Preparando…", 16, MENTA, True, anchor="w")
         self.titulo.pack(fill="x")
-        self.pie = etiqueta(txt, "F10    Detener", 12, ROJO, True, anchor="w")
-        self.pie.pack(fill="x", side="bottom")
-        self.info = etiqueta(txt, "", 13, LETRA, wraplength=px(292), justify="left", anchor="w")
+        self.info = etiqueta(txt, "", 14, LETRA, wraplength=px(326), justify="left", anchor="w")
         self.info.pack(fill="both", expand=True)
-        self.win.update_idletasks()
-        win.flotante(self.win, 14, 14)
-        self.marca = tk.Toplevel(self.win)
-        self.marca.overrideredirect(True)
-        self.marca.geometry("52x52+0+0")
-        self.marca.attributes("-transparentcolor", "#010101")
-        diana = tk.Canvas(self.marca, bg="#010101", highlightthickness=0)
-        diana.pack(fill="both", expand=True)
-        for color, grosor in ((FONDO, 6), (MENTA, 3)):
-            diana.create_oval(8, 8, 44, 44, outline=color, width=grosor)
-        self.marca.update_idletasks()
-        win.flotante(self.marca, -32000, -32000)
-        self.win.after(100, self.mover)
-
-    def mover(self):
-        # Apartar el aviso cuando el usuario quiere interactuar debajo de él.
-        if not self.win.winfo_exists():
-            return
-        x, y = win.cursor()
-        a, b = self.win.winfo_rootx(), self.win.winfo_rooty()
-        if a-8 <= x <= a+px(524)+8 and b-8 <= y <= b+px(122)+8:
-            win.flotante(self.win, 14, self.win.winfo_screenheight()-px(200) if b < 40 else 14)
-        self.win.after(100, self.mover)
+        root.update_idletasks()
 
     def mostrar(self, titulo, mensaje, detalle):
         if detalle is not None and len(detalle) == 3:
             x, y = detalle[2]
-            a, b = self.win.winfo_rootx(), self.win.winfo_rooty()
-            if a-30 <= x <= a+px(524)+30 and b-30 <= y <= b+px(122)+30:
-                win.flotante(self.win, 14, self.win.winfo_screenheight()-px(200) if b < 40 else 14)
-            win.flotante(self.marca, x-26, y-26)
+            self.posicion.config(text=f"Punto en pantalla   X {x}    Y {y}")
+            win.apartar(self.root, x, y)
             detalle = detalle[:2]
         else:
-            win.flotante(self.marca, -32000, -32000)
-        if len(titulo) > 34:
-            mensaje = mensaje + "  " + titulo[:78]
+            self.posicion.config(text="F9 guarda la grabación" if "Grabando" in titulo
+                                 else "Activa la ventana de destino para usar F8")
+        if len(titulo) > 36:
+            mensaje = mensaje + "  " + titulo[:70]
             titulo = "Revisa la propuesta"
         self.titulo.config(text=titulo)
         self.info.config(text=mensaje)
@@ -80,15 +73,26 @@ class Aviso:
             objetivo(self.img, detalle, 2)
         else:
             self.img.delete("all")
-            self.img.create_text(px(92), px(47), text="VISION  /  BOT", fill=MENTA, font=fuente(14, True))
+            self.img.create_text(px(97), px(50), text="VISION  /  BOT", fill=MENTA, font=fuente(14, True))
+
+    def restaurar(self):
+        root = self.root
+        root.attributes("-topmost", self.encima)
+        root.title(self.titulo_anterior)
+        root.minsize(*self.minimo)
+        root.geometry(self.geometria)
+        if self.anterior == "zoomed":
+            root.state("zoomed")
 
 
-class Panel:
-    def __init__(self, root):
+class Panel(Navegacion):
+    def __init__(self, root, instancia=None):
         self.root = root
+        self.instancia = instancia
+        self.cerrando = False
         sx, sy = root.winfo_screenwidth(), root.winfo_screenheight()
         estilo.FACTOR = min(max(1, win.u.GetDpiForSystem()/96), sx/1120, (sy-90)/700)
-        root.title("Vision Bot   ·   Rutinas y tiempos")
+        root.title("Vision Bot   ·   Automatización visual")
         root.configure(bg=FONDO)
         ancho, alto = px(1040), px(690)
         root.geometry(f"{ancho}x{alto}+{(sx-ancho)//2}+{max(0,(sy-alto)//2-24)}")
@@ -114,9 +118,10 @@ class Panel:
                     self.rutinas.append(cargar(ruta))
                 except (ValueError, OSError, KeyError, TypeError, AttributeError, cv.error, RecursionError):
                     errores += 1
+        self.preparar_vistas()
         self.cabecera()
         self.pie()
-        self.cuerpo = bloque(root, FONDO)
+        self.cuerpo = bloque(self.principal, FONDO)
         self.cuerpo.pack(fill="both", expand=True, padx=px(29), pady=(px(19), px(21)))
         self.rutinas_ui()
         self.ia_ui()
@@ -142,7 +147,7 @@ class Panel:
             self.root.option_add("*TCombobox*Listbox." + k, v)
 
     def cabecera(self):
-        cab = bloque(self.root, FONDO)
+        cab = bloque(self.principal, FONDO)
         cab.pack(fill="x", padx=px(29), pady=(px(22), px(19)))
         insignia(cab).pack(side="left")
         etiqueta(cab, "Vision", 25, LETRA, True).pack(side="left", padx=(px(12), 0))
@@ -155,10 +160,10 @@ class Panel:
             self.tabs.append(b)
         self.gpu = etiqueta(cab, "Comprobando OpenCL…", 13, SUAVE)
         self.gpu.pack(side="right")
-        bloque(self.root, LINEA, height=1).pack(fill="x")
+        bloque(self.principal, LINEA, height=1).pack(fill="x")
 
     def pie(self):
-        pie = bloque(self.root)
+        pie = bloque(self.principal)
         pie.pack(side="bottom", fill="x")
         etiqueta(pie, "F10   Detener", 13, ROJO, True).pack(side="right", padx=px(25))
         etiqueta(pie, "F8   Confirmar      F9   Guardar grabación", 13, SUAVE).pack(side="right")
@@ -187,7 +192,7 @@ class Panel:
         self.lista.bind("<<ComboboxSelected>>", lambda _: self.elegir(self.lista.current()))
         self.lista.pack(side="left")
         boton(bar, "+ Nueva", lambda: CrearRutina(self), tam=14, padx=12).pack(side="left", padx=px(8))
-        boton(bar, "Rutina ▾", self.editar, tam=14, padx=12).pack(side="left")
+        boton(bar, "Rutina", self.gestionar_rutina, tam=14, padx=12).pack(side="left")
         boton(bar, "{ }  JSON", self.editar_json, tam=14, padx=12).pack(side="left", padx=px(8))
         boton(bar, "●   Grabar clics", lambda: self.iniciar("grabar")).pack(side="right")
         boton(bar, "Probar en práctica", self.practicar).pack(side="right", padx=px(10))
@@ -361,18 +366,7 @@ class Panel:
         try:
             EditorJSON(self)
         except (OSError, ValueError, cv.error) as e:
-            messagebox.showerror("No se pudo abrir el JSON", str(e), parent=self.root)
-
-    def editar(self):
-        menu = tk.Menu(self.root, tearoff=False, font=fuente(14))
-        menu.add_command(label="Renombrar…", command=lambda: self.renombrar(False))
-        menu.add_command(label="Guardar una copia…", command=lambda: self.renombrar(True))
-        menu.add_command(label="Editar JSON…", command=self.editar_json)
-        if self.rutina.archivo:
-            menu.add_command(label="Recargar desde JSON", command=self.recargar)
-            menu.add_separator()
-            menu.add_command(label="Archivar rutina…", command=self.archivar)
-        menu.tk_popup(*self.root.winfo_pointerxy())
+            self.informar("No se pudo abrir el JSON", str(e)[:320])
 
     def nombre_unico(self, nombre):
         ocupados = {clave(r.nombre) for r in self.rutinas}
@@ -411,14 +405,16 @@ class Panel:
         try:
             self.persistir(r, idx)
         except (ValueError, OSError, cv.error) as e:
-            messagebox.showwarning("No se guardó el cambio", str(e), parent=self.root)
+            self.informar("No se guardó el cambio", str(e)[:320])
 
     def renombrar(self, duplicar):
         r = self.rutina.copia(self.nombre_unico(self.rutina.nombre+" · copia")) if duplicar else self.borrador()
-        nombre = simpledialog.askstring("Rutina", "Nombre de la rutina", initialvalue=r.nombre, parent=self.root)
-        if nombre and nombre.strip():
-            r.nombre = nombre.strip()
+        def guardar(nombre):
+            r.nombre = nombre
             self.guardar_cambio(r, self.indice)
+
+        self.informar("Guardar una copia" if duplicar else "Renombrar rutina",
+                      "Elige un nombre para la rutina.", guardar, "Guardar", inicial=r.nombre)
 
     def mover(self, direccion):
         idx = self.indice + direccion
@@ -434,27 +430,31 @@ class Panel:
         self.guardar_cambio(r, idx)
 
     def quitar(self):
-        if messagebox.askyesno("Editar rutina", f"¿Quitar el paso {self.indice+1}?", parent=self.root):
+        def confirmar():
             r = self.borrador()
             r.pasos.pop(self.indice)
             self.guardar_cambio(r, self.indice)
+
+        self.informar("Quitar paso", f"¿Quitar el paso {self.indice+1} de la secuencia?", confirmar, "Quitar")
 
     def recargar(self):
         try:
             self.registrar(cargar(self.rutina.archivo), self.indice)
             self.estado("JSON recargado.")
         except (ValueError, OSError, TypeError, cv.error, RecursionError) as e:
-            messagebox.showwarning("JSON inválido", str(e), parent=self.root)
+            self.informar("JSON inválido", str(e)[:320])
 
     def archivar(self):
-        if messagebox.askyesno("Archivar", "¿Mover esta rutina a datos/papelera?", parent=self.root):
+        def confirmar():
             try:
                 self.rutina.archivar()
             except (ValueError, OSError) as e:
-                return messagebox.showwarning("No se archivó", str(e), parent=self.root)
+                return self.informar("No se archivó", str(e)[:320])
             self.rutinas.pop(self.lista.current())
             self.elegir(0)
             self.estado("Rutina archivada. Los recortes compartidos se conservan.")
+
+        self.informar("Archivar rutina", "¿Mover esta rutina a datos/papelera?", confirmar, "Archivar")
 
     def ia_ui(self):
         self.ia = bloque(self.cuerpo, FONDO)
@@ -546,51 +546,78 @@ class Panel:
                      aprender=True)
 
     def practicar(self):
-        self.demo = tk.Toplevel(self.root, bg=PANEL)
-        self.demo.title("Vision Bot   ·   Zona de práctica")
-        self.demo.geometry(f"{px(700)}x{px(430)}+{(self.root.winfo_screenwidth()-px(700))//2}+{px(178)}")
-        self.demo.resizable(False, False)
-        self.demo.protocol("WM_DELETE_WINDOW", self.cancelar)
-        etiqueta(self.demo, "Zona de práctica", 23, MENTA, True).pack(pady=(px(24), px(8)))
-        etiqueta(self.demo, "Aquí los botones solo cambian la escena. No se envían datos.", 15, SUAVE).pack()
-        self.pizarra = tk.Canvas(self.demo, width=px(628), height=px(215), bg="#ffffff", highlightthickness=0)
-        self.pizarra.pack(pady=px(18))
-        self.guia = etiqueta(self.demo, "", 15, LETRA, True)
-        self.guia.pack()
+        if self.sesion:
+            return
+        self.demo = self.abrir_vista()
+        area = bloque(self.demo, FONDO)
+        area.pack(expand=True, fill="both", padx=px(46), pady=px(32))
+        cab = bloque(area, FONDO)
+        cab.pack(fill="x")
+        insignia(cab).pack(side="left")
+        etiqueta(cab, "Zona de práctica", 24, LETRA, True).pack(side="left", padx=px(14))
+        boton(cab, "Detener  ·  F10", self.cancelar, tam=14).pack(side="right")
+        etiqueta(area, "Solo se pulsa el botón del tablero. La práctica no consulta el portal ni envía datos.",
+                 15, SUAVE).pack(anchor="w", pady=(px(18), px(22)))
+        panel = bloque(area, borde=True)
+        panel.pack(fill="both", expand=True)
+        self.guia = etiqueta(panel, "", 16, MENTA, True)
+        self.guia.pack(pady=(px(18), px(12)))
+        self.pizarra = tk.Canvas(panel, width=px(628), height=px(260), bg="#ffffff", highlightthickness=0)
+        self.pizarra.pack(expand=True)
+        self.indicacion = etiqueta(panel, "Pulsa F8 para empezar.", 15, LETRA, wraplength=px(770), height=3)
+        self.indicacion.pack(fill="x", pady=(px(12), px(20)))
         self.prueba = practica()
         self.escena(0)
-        self.demo.update_idletasks()
-        self.iniciar("demo", practica=win.raiz(self.demo.winfo_id()), rutina=self.prueba, automatico=self.auto.get())
-        self.demo.after(200, self.demo.lift)
-        self.demo.after(320, self.demo.focus_set)
+        self.root.update_idletasks()
+        self.iniciar("demo", practica=win.raiz(self.root.winfo_id()), rutina=self.prueba,
+                     automatico=self.auto.get())
 
     def escena(self, idx):
         self.pizarra.delete("all")
         if idx == len(self.prueba.pasos):
-            self.pizarra.create_text(px(314), px(108), text="Práctica completada", fill=TINTA, font=fuente(23, True))
+            self.pizarra.create_text(px(314), px(130), text="Práctica completada", fill=TINTA, font=fuente(23, True))
             self.guia.config(text="Se recibieron los tres clics.")
             return
         paso = self.prueba.pasos[idx]
-        self.guia.config(text=f"{idx+1}/3   ·   {paso.nombre}     /     F8 confirma     /     F10 detiene")
-        x, y = [(129, 64), (460, 121), (250, 170)][idx]
+        self.guia.config(text=f"PASO  {idx+1} DE 3     ·     {paso.nombre}")
+        x, y = [(129, 64), (460, 130), (250, 194)][idx]
         self.pizarra.foto = foto(paso.imagen)
         obj = self.pizarra.create_image(px(x), px(y), image=self.pizarra.foto)
         self.pizarra.tag_bind(obj, "<Button-1>", lambda _: self.escena(idx+1))
 
+    def aviso_practica(self, titulo, mensaje, detalle):
+        self.indicacion.config(text=mensaje)
+        # Marcar por fuera del recorte para que la comprobación visual siga siendo válida.
+        self.pizarra.delete("marca")
+        if detalle is not None and len(detalle) == 3:
+            x, y = detalle[2]
+            x -= self.pizarra.winfo_rootx()
+            y -= self.pizarra.winfo_rooty()
+            self.pizarra.create_line(x, y-48, x, y-28, fill=TINTA, width=3,
+                                     arrow="last", tags="marca")
+
     def iniciar(self, modo, **opciones):
         if self.sesion:
             return
-        if modo == "grabar" and not messagebox.askokcancel(
-                "Grabar una rutina", "Activa la ventana y pulsa F8. Cuando aparezca «Grabando», haz clic en los controles. "
-                "F9 guarda y F10 descarta.\n\nSe guardan recortes cerca de cada clic en la carpeta datos. "
-                "Evita campos privados. No se registra lo que escribes.", parent=self.root):
+        if modo == "grabar":
+            return self.informar(
+                "Grabar una rutina",
+                "Activa la ventana y pulsa F8. Espera a ver «Grabando» antes de hacer clic. "
+                "F9 guarda y F10 descarta.\n\nLos recortes se guardan en datos. Evita campos privados.",
+                lambda: self._iniciar(modo, opciones), "Continuar")
+        self._iniciar(modo, opciones)
+
+    def _iniciar(self, modo, opciones):
+        if self.sesion:
             return
-        self.root.withdraw()
-        self.aviso = Aviso(self.root)
-        self.sesion = Sesion(lambda t, m, d=None: self.eventos.put(("aviso", (t, m, d))))
+        if modo != "demo":
+            self.aviso = VistaCompacta(self, self.abrir_vista())
+        sesion = Sesion(lambda t, m, d=None: self.eventos.put(("aviso", (t, m, d))))
+        self.sesion = sesion
+
         def correr():
             try:
-                res = self.sesion.iniciar(modo, **opciones)
+                res = sesion.iniciar(modo, **opciones)
             except Detenido:
                 res = "Sesión detenida. Tienes el control."
             except Exception as exc:
@@ -602,19 +629,18 @@ class Panel:
         indice = self.sesion.indice
         aprendida = self.sesion.aprendida
         self.sesion = None
-        self.aviso.win.destroy()
+        if self.aviso:
+            self.aviso.restaurar()
         self.aviso = None
-        if self.demo:
-            self.demo.destroy()
-            self.demo = None
-        self.root.deiconify()
-        self.root.lift()
+        self.demo = None
+        self.volver()
+        self.al_frente()
         if modo == "capturar":
             retorno = self.retorno_captura
             self.retorno_captura = None
             retorno(res if isinstance(res, Paso) else None)
             if isinstance(res, Exception):
-                messagebox.showwarning("Capturar botón", str(res)[:300], parent=self.root)
+                self.informar("Capturar botón", str(res)[:320])
             return
         if aprendida:
             self.registrar(aprendida, indice if indice is not None else len(aprendida.pasos)-1)
@@ -629,13 +655,25 @@ class Panel:
             if modo == "ia":
                 self.conectar()
             self.estado("Se detuvo la sesión. Revisa el último paso.", ORO)
-            messagebox.showwarning("Vision Bot", str(res)[:450], parent=self.root)
+            self.informar("Sesión detenida", str(res)[:320])
         else:
             self.estado("Aprendido y guardado en Rutinas." if aprendida else str(res))
             if modo == "ia" and len(str(res)) > 60:
-                messagebox.showinfo("Asistente visual", str(res), parent=self.root)
+                self.informar("Asistente visual", str(res)[:320])
+
+    def al_frente(self):
+        if self.root.state() == "iconic":
+            self.root.deiconify()
+        if self.sesion and self.aviso:
+            # Al reabrir durante una rutina, preservar el foco de la ventana vinculada.
+            return
+        self.root.lift()
+        if self.root.focus_get() is None:
+            self.root.focus_force()
 
     def actualizar(self):
+        if self.instancia and self.instancia.activar() and not self.cerrando:
+            self.al_frente()
         try:
             while True:
                 evento, valor = self.eventos.get_nowait()
@@ -644,7 +682,12 @@ class Panel:
                                     fg=MENTA if valor else SUAVE)
                 if evento == "aviso" and self.aviso:
                     self.aviso.mostrar(*valor)
+                if evento == "aviso" and self.demo:
+                    self.aviso_practica(*valor)
                 if evento == "final":
+                    if self.cerrando:
+                        self.root.destroy()
+                        return
                     self.terminar(*valor)
                 if evento == "conexion":
                     self.conectando = False
@@ -665,5 +708,10 @@ class Panel:
             self.sesion.teclas.fin.set()
 
     def cerrar(self):
-        self.cancelar()
-        self.root.destroy()
+        if not self.sesion:
+            self.root.destroy()
+        elif not self.cerrando:
+            self.cerrando = True
+            self.cancelar()
+            # Dar margen para soltar los atajos y restaurar el portapapeles.
+            self.root.after(1500, self.root.destroy)

@@ -25,8 +25,8 @@ def probar():
             panel.duplicar()
             panel.mover(1)
             assert panel.indice == 2
-            with patch("interfaz.messagebox.askyesno", return_value=True):
-                panel.quitar()
+            panel.quitar()
+            panel._aceptar(None)
             panel.seleccionar(0)
             editor = EditorPaso(panel)
             root.update()
@@ -65,11 +65,16 @@ def probar():
             panel.duplicar()
             assert len(panel.rutina.pasos) == 11 and len(panel.rutinas[0].pasos) == 10
             dialogo = CrearRutina(panel)
-            with patch("edicion.filedialog.askopenfilenames", return_value=[
-                    str(r.RECURSOS/"consultar.png"), str(r.RECURSOS/"continuar.png")]):
-                dialogo.importar()
+            selector = dialogo.importar()
+            root.update()
+            for nombre in ("consultar.png", "continuar.png"):
+                selector.lista.selection_set(selector.archivos.index(r.RECURSOS/nombre))
+            selector.preview()
+            selector.aceptar()
             assert len(dialogo.pasos()) == 2 and dialogo.pasos()[0].imagen is not None
             dialogo.cancelar()
+            assert len(panel.vistas) == 1 and root.grab_current() is None
+            assert not any(isinstance(w, tk.Toplevel) for w in root.winfo_children())
             panel.rutina.objetivo = "Objetivo guardado"
             panel.rutina.pasos = r.practica().pasos
             panel.meta.insert("1.0", "objetivo guardado")

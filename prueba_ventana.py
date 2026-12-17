@@ -8,10 +8,10 @@ import windows as win
 import interfaz
 
 
-def probar():
+def probar(automatico=True):
     root = tk.Tk()
     panel = interfaz.Panel(root)
-    panel.auto.set(True)
+    panel.auto.set(automatico)
     resultado = []
     errores = []
     punto = [0, 0]
@@ -44,15 +44,24 @@ def probar():
 
     def verificar():
         if panel.sesion:
-            if panel.guia.cget("text") == "Se recibieron los tres clics.":
+            if not automatico and "F8 confirma" in panel.indicacion.cget("text"):
+                panel.sesion.teclas.aceptar.set()
+            if not resultado and panel.guia.cget("text") == "Se recibieron los tres clics.":
                 resultado.append("completo")
             root.after(10, verificar)
         else:
-            root.destroy()
+            root.after_idle(comprobar_retorno)
+
+    def comprobar_retorno():
+        root.update_idletasks()
+        if len(panel.vistas) != 1 or not panel.principal.winfo_ismapped():
+            errores.append(("No volvió al panel principal", len(panel.vistas), root.state()))
+        root.destroy()
 
     def iniciar():
+        destino[0] = win.raiz(root.winfo_id())
         panel.practicar()
-        destino[0] = win.raiz(panel.demo.winfo_id())
+        assert win.raiz(panel.demo.winfo_id()) == destino[0]
         tocar()
         root.after(750, listo)
         root.after(100, verificar)
@@ -63,9 +72,9 @@ def probar():
             "mover": lambda par: punto.__setitem__(slice(None), par), "clic": enviar
         }.items():
             stack.enter_context(patch.object(win, nombre, valor))
-        stack.enter_context(patch.object(interfaz.messagebox, "showwarning", lambda *a, **_: errores.append(a)))
+        stack.enter_context(patch.object(panel, "informar", lambda *a, **_: errores.append(a)))
         root.after(250, iniciar)
-        root.after(18000, root.destroy)
+        root.after(25000, root.destroy)
         root.mainloop()
     if errores or len(clics) != 3 or not resultado:
         raise AssertionError((errores, clics, resultado))

@@ -10,8 +10,10 @@ Crea una secuencia escribiendo los botones en orden, importando recortes PNG o g
 
 1. En GitHub, abre **Code → Download ZIP** y extrae la carpeta completa. También puedes usar `git clone https://github.com/JosueSaenz2006/BOT.git`.
 2. En Windows 10 u 11 de 64 bits, prepara Python 3.13 con Tkinter y el lanzador `py`. En un equipo nuevo ejecuta **Instalar.cmd** una vez. Requiere internet para descargar las dependencias a `.venv`.
-3. Abre **Iniciar.cmd** y selecciona **Probar en práctica**. No necesitas RUC, Colab ni credenciales para este ejercicio.
-4. Con la ventana de práctica activa, pulsa **F8**. Comprueba el círculo y confirma cada uno de los tres clics con **F8**. **F10** detiene la sesión.
+3. Abre **Vision Bot.pyw** o **Iniciar.cmd** y selecciona **Probar en práctica**. No necesitas RUC, Colab ni credenciales para este ejercicio.
+4. Pulsa **F8** para empezar. Comprueba el botón que señala la flecha y confirma cada uno de los tres clics con **F8**. **F10** detiene la sesión.
+
+Vision Bot utiliza una sola ventana por sesión de Windows. Si vuelves a abrirlo, recuperas la vista que estabas usando. El editor, las confirmaciones, la selección de PNG y la práctica se muestran dentro del panel. Al trabajar con otra aplicación, ese mismo panel se reduce y muestra el punto de clic en la vista previa.
 
 | Quiero… | Opción | Dónde se procesa |
 | --- | --- | --- |

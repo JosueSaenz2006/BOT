@@ -12,7 +12,17 @@ En el equipo de desarrollo puedes abrir **Iniciar.cmd** directamente si ya tiene
 1. Usa Windows 10 u 11 de 64 bits con una sesión de escritorio desbloqueada. Instala Python 3.13 de 64 bits con el lanzador `py` y Tcl/Tk.
 2. Desde la página del repositorio, elige **Code → Download ZIP**. Extrae el ZIP completo a una carpeta con permisos de escritura. Mantén los archivos `.cmd`, los módulos `.py` y la carpeta `plantillas` juntos.
 3. Haz doble clic en **Instalar.cmd**. El programa crea `.venv` dentro de la carpeta e instala las versiones de [requirements.txt](../requirements.txt). Necesitas internet durante este paso.
-4. Haz doble clic en **Iniciar.cmd**. El panel abre la pestaña **Rutinas** en control manual.
+4. Haz doble clic en **Vision Bot.pyw** para abrirlo sin consola. También puedes utilizar **Iniciar.cmd**. El panel abre la pestaña **Rutinas** en control manual.
+
+### Una sola ventana
+
+Si vuelves a abrir Vision Bot, la misma instancia conserva el paso, la pestaña y los cambios que estés editando. Para salir de una vista, usa **Volver**, **Cancelar** o **Esc**. En el editor, **Ctrl + Intro** confirma los cambios. La **X** cierra el programa completo.
+
+Al grabar, capturar un botón, iniciar una rutina o pedir ayuda externa, la ventana se reduce para dejar espacio a la aplicación que vas a controlar. Activa esa aplicación y pulsa **F8**. Si el panel compacto tapa el botón que vas a enseñar, arrástralo por la barra de título antes de activar de nuevo la aplicación de destino.
+
+El círculo aparece dentro de la vista previa del panel compacto. Debajo se muestran las coordenadas del punto en la pantalla. Si el panel tapa un destino detectado, se aparta. Pulsa **F10** o **Detener** para regresar a la vista anterior. Al cancelar una captura se conserva el borrador del paso.
+
+![Panel compacto con el recorte, el punto propuesto y el botón Detener](img/compacto.png)
 
 La esquina superior derecha muestra el dispositivo OpenCL detectado o el modo CPU. Puedes usar las rutinas en ambos casos. El programa no necesita permisos de administrador ni se inicia solo al encender el equipo.
 
@@ -24,18 +34,18 @@ La esquina superior derecha muestra el dispositivo OpenCL detectado o el modo CP
 ## 2. Probar los clics sin abrir el portal
 
 1. Deja desactivada la casilla **Clics automáticos entre pausas** y pulsa **Probar en práctica**. El campo RUC puede quedar vacío.
-2. Activa la ventana **Zona de práctica**. Si necesitas darle el foco, haz clic en su barra de título.
-3. Pulsa **F8** una vez para vincularla. Espera a que aparezca el círculo sobre **Consultar**.
+2. Mantén activa la misma ventana. Ahora muestra la **Zona de práctica**.
+3. Pulsa **F8** para comenzar. Espera a que aparezca la flecha sobre **Consultar**.
 4. Comprueba el punto y pulsa **F8** para aprobarlo. Repite con **Imprimir certificado** y **Continuar**. Cada botón aparece en una ubicación distinta.
 5. Al terminar los tres clics, la ventana muestra **Práctica completada** y vuelve al panel. Si quieres ver la secuencia seguida, activa los clics automáticos y repite la práctica.
 
-![Primer botón de la práctica en la ventana de prueba](img/demo.png)
+![Primer botón de la práctica dentro de Vision Bot](img/demo.png)
 
 | En este momento | Acción |
 | --- | --- |
-| El panel se oculta y pide una ventana | Activa la ventana correcta y pulsa **F8**. |
+| El panel se reduce y pide una ventana | Activa la ventana correcta y pulsa **F8**. |
 | Quieres corregir la marca y el aviso ofrece F7 | Apunta al lugar correcto sin hacer clic, pulsa **F7** y revisa el nuevo círculo antes de pulsar **F8**. |
-| Aparece una marca sobre un botón | Revisa el punto y pulsa **F8** si lo apruebas. |
+| El panel compacto muestra un recorte con un círculo | Revisa el punto y pulsa **F8** si lo apruebas. |
 | El aviso indica **Tu turno** | Completa la tarea manualmente. Pulsa **F8** cuando estés listo. |
 | Aparece **Grabando** | Haz clic en los controles. Pulsa **F9** para guardar. |
 | Necesitas detenerte | Pulsa **F10**. Si estás grabando, perderás esa grabación. |
@@ -63,7 +73,7 @@ Haz doble clic en cualquier fila o selecciona **Editar paso**. Para mover un pas
 
 ![Editor de un paso con selector de acción y punto de clic](img/paso.png)
 
-- **Capturar con F8** oculta el editor para que actives la ventana y apuntes al botón sin hacer clic. Al pulsar F8 vuelves al editor. Para sustituir el recorte por uno ya preparado usa **Cargar PNG**. El archivo debe estar en el proyecto y medir de 7 × 7 a 500 × 300 píxeles, con un máximo de 1 MB.
+- **Capturar con F8** reduce el editor para que actives la ventana y apuntes al botón sin hacer clic. Al pulsar F8 vuelves al editor. Para sustituir el recorte por uno ya preparado usa **Cargar PNG**. En el selector interno, **Subir** lleva a la carpeta superior y **Plantillas** vuelve a los botones de ejemplo. El archivo debe estar en el proyecto y medir de 7 × 7 a 500 × 300 píxeles, con un máximo de 1 MB.
 - Haz clic sobre la vista previa para ubicar la marca o introduce **X** e **Y** en píxeles. El origen es la esquina superior izquierda. **Centrar** coloca la marca en el centro.
 - **Guardar paso** confirma la edición. También puedes usar Ctrl + Intro.
 
@@ -71,7 +81,7 @@ Haz doble clic en cualquier fila o selecciona **Editar paso**. Para mover un pas
 
 Cada acción tiene su propio selector **Espera**. Con **Aleatoria** el bot elige de nuevo un intervalo de **1 a 2,5 segundos** entre dos acciones consecutivas. Para fijarlo, abre el segundo paso, elige **Fija (s)** e introduce de 0 a 30 segundos. El modo aleatorio sustituye el valor fijo. Al iniciar o reanudar desde una fila no hay demora aleatoria inicial. Las acciones **Pausa** y **Espera** mantienen su duración propia sin añadir otra pausa aleatoria.
 
-La búsqueda visual, el tiempo que tardes en confirmar y la respuesta de Colab pueden alargar el tiempo total entre clics. El aviso flotante indica la demora elegida.
+La búsqueda visual, el tiempo que tardes en confirmar y la respuesta de Colab pueden alargar el tiempo total entre clics. La vista compacta indica la demora elegida.
 
 ![Edición de la espera y del método de escritura en el paso de RUC](img/escritura.png)
 

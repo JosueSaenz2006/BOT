@@ -54,8 +54,9 @@ flowchart TD
 | Archivo | Responsabilidad |
 | --- | --- |
 | [Iniciar.cmd](../Iniciar.cmd) y [Instalar.cmd](../Instalar.cmd) | Inicio con el entorno de proyecto cuando existe e instalación opcional en `.venv`. |
-| [app.py](../app.py) | Comprueba Windows, configura la escala de pantalla e inicia Tk. |
-| [interfaz.py](../interfaz.py) | Panel, edición, demostración, aviso flotante y círculo del objetivo. Tk se actualiza en el hilo principal a través de una cola. |
+| [app.py](../app.py) y [Vision Bot.pyw](../Vision%20Bot.pyw) | Los accesos comparten un evento con nombre de Windows. Solo el primer proceso crea la interfaz. Los siguientes piden activar la instancia existente y terminan. |
+| [navegacion.py](../navegacion.py) | Alterna páginas dentro de una sola raíz Tk. El selector de PNG, los avisos y las confirmaciones conservan la vista anterior y el borrador activo. |
+| [interfaz.py](../interfaz.py) | Panel, práctica y vista compacta. Durante la automatización se usa la misma ventana, con la marca en el recorte. Al terminar se restaura su tamaño y posición. Tk se actualiza en el hilo principal a través de una cola. |
 | [edicion.py](../edicion.py) y [estilo.py](../estilo.py) | Constructor por nombres y PNG, edición de pasos y JSON, conversión del clic de la vista ampliada a píxeles del recorte. |
 | [motor.py](../motor.py) | Coordina el estado de una sesión, las pausas, la búsqueda, la verificación y las confirmaciones. El trabajador de red solo devuelve una propuesta. |
 | [windows.py](../windows.py) | Usa `PrintWindow` para capturar el área cliente, escucha eventos temporales de ratón, registra atajos globales durante la sesión y ejecuta la entrada autorizada con `SendInput`. |
@@ -131,14 +132,16 @@ En Windows con Python 3.13, ejecuta [Instalar.cmd](../Instalar.cmd) y, desde Pow
 .\.venv\Scripts\python.exe -B -m unittest -v test_bot test_editor test_tiempos
 .\.venv\Scripts\python.exe -B prueba_ventana.py
 .\.venv\Scripts\python.exe -B prueba_editor.py
+.\.venv\Scripts\python.exe -B prueba_unica.py
 ```
 
 | Comprobación de esta entrega | Resultado y límite |
 | --- | --- |
 | Instalación aislada | Se instalaron las versiones fijadas de NumPy, OpenCV y Pillow en una carpeta que contenía solo archivos de Git. |
 | [Pruebas unitarias](../test_bot.py) | Pasaron 48 casos entre la suite de base, las [pruebas del editor](../test_editor.py) y las [pruebas de tiempos y escritura](../test_tiempos.py). Las llamadas al portapapeles y a la entrada del escritorio se simulan. Las pruebas no requieren red ni credenciales. |
-| [Prueba de ventana](../prueba_ventana.py) | Capturó la ventana de demostración y activó sus tres botones mediante eventos de Tk. La prueba sustituye la entrada del ratón de Windows. |
-| [Prueba del editor](../prueba_editor.py) | Verifica las ventanas de edición, la lista por nombres, el orden, los PNG, el archivo JSON y la selección de una demostración local. Utiliza datos temporales. |
+| [Prueba de ventana](../prueba_ventana.py) | Capturó el tablero de práctica dentro de la ventana principal y activó sus tres botones mediante eventos de Tk. Se comprobó el retorno al panel en modo manual y automático. |
+| [Prueba del editor](../prueba_editor.py) | Verifica las vistas de edición, la lista por nombres, el orden, los PNG, el archivo JSON y la selección de una demostración local. Utiliza datos temporales. |
+| [Prueba de instancia única](../prueba_unica.py) | Comprueba la señal de un segundo proceso, el identificador de ventana, los borradores, la cancelación de capturas y la restauración del tamaño normal y maximizado. |
 | Modelo visual en Colab | En una escena sintética de 900 × 560 con dos botones, Qwen propuso el píxel (672, 257), dentro de «Continuar». La consulta tardó casi diez minutos mientras otra tarea ocupaba el servidor. No se enviaron pantallas de trabajo. |
 | Portal real | El reconocimiento de los controles se verificó con ejemplos. No se realizó una consulta real, una impresión ni una descarga de certificado. |
 
