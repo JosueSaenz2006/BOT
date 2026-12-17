@@ -32,10 +32,12 @@ def probar():
             root.update()
             x, y, ancho, alto, _, _ = editor.lienzo.mapa
             editor.lienzo.event_generate("<Button-1>", x=x+ancho//2, y=y+alto//2)
+            editor.demora.current(1)
+            editor.mostrar_demora()
             editor.segundos.set("1,25")
             editor.aplicar()
             p = panel.rutina.pasos[0]
-            assert p.punto == (57, 18) and p.espera == 1.25, (p.punto, p.espera)
+            assert p.punto == (57, 18) and p.espera == 1.25 and not p.espera_aleatoria
             otro = EditorPaso(panel, nuevo=True)
             otro.nombre.set("Pausa para revisar")
             otro.accion.set(r.TIPOS["pausa"])
@@ -49,6 +51,16 @@ def probar():
             ventana.aplicar()
             archivo = panel.rutina.archivo
             assert r.cargar(archivo).pasos[1].nombre == "Comprobar"
+            panel.elegir(0)
+            panel.seleccionar(1)
+            ruc = EditorPaso(panel)
+            root.update()
+            assert ruc.escritura.winfo_ismapped() and ruc.escritura.current() == 0
+            assert not ruc.entrada_tiempo.winfo_ismapped()
+            ruc.escritura.current(1)
+            ruc.aplicar()
+            paso = r.cargar(panel.rutina.archivo).pasos[1]
+            assert paso.escritura == "teclear" and paso.espera_aleatoria
             panel.elegir(0)
             panel.duplicar()
             assert len(panel.rutina.pasos) == 11 and len(panel.rutinas[0].pasos) == 10

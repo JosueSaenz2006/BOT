@@ -21,6 +21,9 @@ TIPOS = {
     "ruc": "Escribir RUC", "texto": "Escribir texto", "guardar": "Confirmar clic"
 }
 VISUALES = {"clic", "radio", "ruc", "texto", "guardar"}
+ESCRITURAS = {"pegar": "Pegar · Ctrl+V", "teclear": "Teclear · 0,75–1,25 s"}
+ENTRE_ACCIONES = (1.0, 2.5)
+ENTRE_TECLAS = (.75, 1.25)
 MAX_PASOS = 100
 
 
@@ -45,6 +48,8 @@ class Paso:
     espera: float = .75
     posicion: tuple[int, int] | None = None
     texto: str = ""
+    espera_aleatoria: bool = True
+    escritura: str = "pegar"
 
     def validar(self):
         if self.tipo not in TIPOS:
@@ -52,6 +57,10 @@ class Paso:
         validar_nombre(self.nombre, 200)
         if type(self.espera) not in (int, float) or not 0 <= self.espera <= 30:
             raise ValueError("La espera debe estar entre 0 y 30 segundos.")
+        if type(self.espera_aleatoria) is not bool:
+            raise ValueError("espera_aleatoria requiere true o false.")
+        if self.escritura not in ESCRITURAS:
+            raise ValueError("Usa pegar o teclear como modo de escritura.")
         if self.posicion is not None:
             par(self.posicion)
         if self.tipo == "punto" and self.posicion is None:
@@ -149,6 +158,10 @@ class Rutina:
         filas = []
         for p in self.pasos:
             fila = dict(nombre=p.nombre, tipo=p.tipo, espera=p.espera)
+            if p.tipo not in ("espera", "pausa"):
+                fila["espera_aleatoria"] = p.espera_aleatoria
+            if p.tipo in ("ruc", "texto"):
+                fila["escritura"] = p.escritura
             if p.tipo in VISUALES:
                 fila.update(imagen=archivo_imagen(p.imagen, guardar_imagenes), punto=p.punto)
             if p.posicion is not None:
@@ -207,7 +220,9 @@ def desde_texto(texto, archivo=None):
             pos = fila.get("posicion_ventana")
             espera = fila.get("espera", .75)
             paso = Paso(fila["nombre"], img, punto, tipo, espera, par(pos) if pos is not None else None,
-                        fila.get("texto", "") if tipo == "texto" else "")
+                        texto=fila.get("texto", "") if tipo == "texto" else "",
+                        espera_aleatoria=fila.get("espera_aleatoria", True),
+                        escritura=fila.get("escritura", "pegar"))
             paso.validar()
             r.pasos.append(paso)
         except (KeyError, TypeError, OSError, cv.error, ValueError) as e:

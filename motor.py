@@ -1,12 +1,14 @@
 """Una sesión tiene exactamente una ventana destino y una fuente de decisiones."""
 from collections import deque
 from queue import Empty, Queue
+from random import uniform
 import threading
 import time
 
 import vision
 import asistente
-from rutinas import Paso, Rutina
+import portapapeles
+from rutinas import ENTRE_ACCIONES, ENTRE_TECLAS, Paso, Rutina
 import windows as win
 
 
@@ -183,16 +185,50 @@ class Sesion:
                 raise RuntimeError(f"No encontré «{paso.nombre}». Revisa el zoom o graba ese control.")
             self.dormir(.32)
 
-    def ejecutar(self, frame, rect, punto, titulo, manual, ruc="", ia=False, corregible=False, texto=""):
+    def esperar_entre_acciones(self, titulo):
+        segundos = uniform(*ENTRE_ACCIONES)
+        aviso = f"Espera de {segundos:.2f} s antes de la siguiente acción.".replace(".", ",", 1)
+        self.avisar(titulo, aviso)
+        self.dormir(segundos)
+
+    def introducir(self, valor, escritura, rect, punto, titulo):
+        if not valor.strip() or len(valor) > 200 or not valor.isprintable():
+            raise ValueError("Solo se admite una línea visible de hasta 200 caracteres.")
+
+        def comprobar():
+            self.revisar()
+            self.ventana.verificar(rect, punto)
+            self.revisar()
+
+        comprobar()
+        if escritura == "pegar":
+            with portapapeles.temporal(valor) as listo:
+                if listo:
+                    comprobar()
+                    win.control_v()
+                    # Dejar que la aplicación lea el contenido antes de restaurarlo.
+                    self.dormir(.30)
+                    return
+        for indice, caracter in enumerate(valor):
+            self.avisar(titulo, f"Tecleando {indice+1} de {len(valor)} · F10 detiene la escritura.")
+            if indice:
+                self.dormir(uniform(*ENTRE_TECLAS))
+            comprobar()
+            win.enviar_unicode(caracter)
+
+    def ejecutar(self, frame, rect, punto, titulo, manual, ruc="", ia=False, corregible=False,
+                 texto="", escritura="pegar"):
         corregido = False
         while True:
             destino = rect[0]+punto[0], rect[1]+punto[1]
             detalle = (*vision.recorte(frame, *punto, 200, 88), destino)
             if not manual:
                 break
-            mensaje = "F8 confirma el clic" + (f" y escribe {ruc}" if ruc else "")
-            if texto:
-                mensaje = f"F8 confirma el clic y escribe «{texto[:50]}{'…' if len(texto)>50 else ''}»"
+            mensaje = "F8 confirma el clic"
+            if ruc or texto:
+                valor = ruc or texto
+                accion = "pega con Ctrl+V" if escritura == "pegar" else "teclea"
+                mensaje += f" y {accion} «{valor[:50]}{'…' if len(valor)>50 else ''}»"
             if corregible:
                 mensaje += ". F7 corrige con el cursor y aprende"
             if not self.confirmar(titulo, mensaje + ".", detalle, corregible):
@@ -221,12 +257,7 @@ class Sesion:
         win.clic()
         if ruc or texto:
             self.dormir(.18)
-            self.ventana.verificar(rect, punto)
-            self.revisar()
-            if ruc:
-                win.escribir_ruc(ruc)
-            else:
-                win.escribir_texto(texto)
+            self.introducir(ruc or texto, escritura, rect, punto, titulo)
         return frame, punto, corregido
 
     def reproducir(self, rutina, automatico=False, ruc="", desde=0, aprender=False, hasta=None):
@@ -234,6 +265,7 @@ class Sesion:
         if not 0 <= desde < total:
             raise ValueError("Añade al menos un paso para iniciar la rutina.")
         rutina.validar()
+        accion_previa = False
         for i in range(desde, total):
             self.indice = i
             self.revisar()
@@ -242,12 +274,20 @@ class Sesion:
             titulo = f"{i+1}/{total}  ·  {paso.nombre}"
             if paso.tipo == "pausa":
                 self.confirmar(f"Tu turno  ·  {i+1}/{total}", paso.nombre)
+                accion_previa = False
                 continue
             self.vigilar(paso.tipo != "aprender")
-            self.avisar(titulo, "Preparando el paso…" if paso.tipo == "aprender" else "Mueve el ratón para detener la reproducción.")
-            self.dormir(paso.espera)
             if paso.tipo == "espera":
+                self.avisar(titulo, f"Esperando {paso.espera:g} s.")
+                self.dormir(paso.espera)
+                accion_previa = False
                 continue
+            if not paso.espera_aleatoria:
+                self.avisar(titulo, f"Espera fija de {paso.espera:g} s.")
+                self.dormir(paso.espera)
+            elif accion_previa:
+                self.esperar_entre_acciones(titulo)
+            accion_previa = False
             if paso.tipo == "aprender":
                 self.confirmar(titulo, "Enséñame el botón. Apunta sin pulsar y usa F8. Guardaré el recorte al confirmar.")
                 frame, rect, punto = self.leer_cursor()
@@ -269,10 +309,13 @@ class Sesion:
             corregible = paso.tipo == "aprender" or (aprender and paso.tipo == "clic")
             visto, destino, corregido = self.ejecutar(
                 frame, rect, punto, titulo, manual, dato, corregible=corregible,
-                texto=paso.texto if paso.tipo == "texto" else "")
+                texto=paso.texto if paso.tipo == "texto" else "", escritura=paso.escritura)
+            accion_previa = True
             if paso.tipo == "aprender" or corregido:
                 borrador = rutina.copia() if rutina.archivo else rutina.copia(rutina.nombre[:60]+" · aprendida")
-                borrador.pasos[i] = self.muestra(visto, destino, paso.nombre, paso.espera)
+                nuevo = self.muestra(visto, destino, paso.nombre, paso.espera)
+                nuevo.espera_aleatoria = paso.espera_aleatoria
+                borrador.pasos[i] = nuevo
                 borrador.guardar()
                 self.aprendida = rutina = borrador
         self.revisar()
@@ -312,8 +355,11 @@ class Sesion:
         previos = []
         for n in range(limite):
             titulo = f"Colab · {n+1}/{limite}"
+            if n:
+                self.esperar_entre_acciones(titulo)
             self.avisar(titulo, "Analizando la ventana seleccionada…")
-            self.dormir(.65)
+            if not n:
+                self.dormir(.65)
             frame, rect = self.ventana.capturar()
             propuesta = self.consultar(titulo, frame, meta, modelo, previos)
             if propuesta.accion != "clic":

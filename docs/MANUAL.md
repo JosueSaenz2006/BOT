@@ -65,7 +65,22 @@ Haz doble clic en cualquier fila o selecciona **Editar paso**. Para mover un pas
 
 - **Capturar con F8** oculta el editor para que actives la ventana y apuntes al botón sin hacer clic. Al pulsar F8 vuelves al editor. Para sustituir el recorte por uno ya preparado usa **Cargar PNG**. El archivo debe estar en el proyecto y medir de 7 × 7 a 500 × 300 píxeles, con un máximo de 1 MB.
 - Haz clic sobre la vista previa para ubicar la marca o introduce **X** e **Y** en píxeles. El origen es la esquina superior izquierda. **Centrar** coloca la marca en el centro.
-- **Espera (s)** acepta de 0 a 30 segundos antes de actuar. **Guardar paso** confirma la edición. También puedes usar Ctrl + Intro.
+- **Guardar paso** confirma la edición. También puedes usar Ctrl + Intro.
+
+### Elegir el tiempo y la escritura
+
+Cada acción tiene su propio selector **Espera**. Con **Aleatoria** el bot elige de nuevo un intervalo de **1 a 2,5 segundos** entre dos acciones consecutivas. Para fijarlo, abre el segundo paso, elige **Fija (s)** e introduce de 0 a 30 segundos. El modo aleatorio sustituye el valor fijo. Al iniciar o reanudar desde una fila no hay demora aleatoria inicial. Las acciones **Pausa** y **Espera** mantienen su duración propia sin añadir otra pausa aleatoria.
+
+La búsqueda visual, el tiempo que tardes en confirmar y la respuesta de Colab pueden alargar el tiempo total entre clics. El aviso flotante indica la demora elegida.
+
+![Edición de la espera y del método de escritura en el paso de RUC](img/escritura.png)
+
+En **Escribir RUC** o **Escribir texto**, abre **Escritura** y elige uno de estos modos.
+
+- **Pegar · Ctrl+V** es el predeterminado. El bot utiliza temporalmente el portapapeles y restaura el texto anterior si no ha cambiado. Si copias algo durante el pegado, conserva la copia nueva. Si detecta imágenes, archivos, formatos especiales o un portapapeles ocupado al inicio, pasa a teclear. Si el campo bloquea Ctrl+V, selecciona **Teclear** antes de reintentar.
+- **Teclear** escribe el primer carácter de inmediato y espera un intervalo nuevo de **0,75 a 1,25 segundos** entre caracteres, incluidos los espacios. Un RUC de 13 dígitos tiene 12 intervalos. Pulsa F10 para detener la escritura. Los caracteres enviados permanecen en el campo.
+
+Las rutinas anteriores también usan estos valores predeterminados al abrirse. En el JSON, `"espera_aleatoria": false` recupera la duración fija de `espera`. En los pasos de escritura puedes usar `"escritura": "pegar"` o `"escritura": "teclear"`.
 
 | Acción | Cómo funciona |
 | --- | --- |

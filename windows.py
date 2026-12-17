@@ -192,8 +192,17 @@ def escribir_ruc(ruc):
 def escribir_texto(texto):
     if not texto.strip() or len(texto) > 200 or not texto.isprintable():
         raise ValueError("Solo se admite texto de una línea, hasta 200 caracteres.")
+    enviar_unicode(texto)
+
+
+def enviar_unicode(texto):
     unidades = memoryview(texto.encode("utf-16-le")).cast("H")
     enviar([Input(1, Entrada(tecla=Tecla(scan=unidad, flags=f))) for unidad in unidades for f in (4, 6)])
+
+
+def control_v():
+    eventos = ((0x11, 0), (0x56, 0), (0x56, 2), (0x11, 2))
+    enviar([Input(1, Entrada(tecla=Tecla(vk=vk, flags=flags))) for vk, flags in eventos])
 
 
 class Controles:

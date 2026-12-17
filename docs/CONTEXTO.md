@@ -69,7 +69,7 @@ flowchart TD
 1. El usuario vincula una ventana mediante F8. Durante la grabación el programa mantiene en memoria los cuatro fotogramas más recientes. La pulsación izquierda se asocia con un fotograma anterior de antigüedad máxima de 0,55 segundos.
 2. El recorte tiene hasta 144 × 64 píxeles. El punto del clic se guarda relativo al origen del recorte. Así se conservan los desplazamientos al pulsar cerca de un borde. Las zonas con muy poco contraste se omiten.
 3. F9 guarda hasta 100 pasos en `datos/<identificador>.json`. El formato 2 separa imágenes en `datos/imagenes/` con nombres derivados del contenido. El JSON conserva nombre, objetivo, pasos, tipo, espera y, según la acción, imagen, punto dentro del recorte, posición de ventana y texto. El lector acepta el formato 1 con PNG en Base64. La conversión se realiza al guardar con reemplazo atómico del JSON.
-4. La reproducción usa el tiempo entre clics con límites de 0,55 y 5 segundos para las grabaciones. Espera aproximadamente 12 segundos por control y rechaza coincidencias ambiguas. F8 confirma los clics en modo manual.
+4. La grabación conserva los intervalos entre clics con límites de 0,55 y 5 segundos para el modo fijo. Por defecto se elige una pausa uniforme nueva de 1 a 2,5 segundos entre acciones. El campo `espera_aleatoria` permite recuperar la duración fija. La búsqueda espera aproximadamente 12 segundos por control y rechaza coincidencias ambiguas. F8 confirma los clics en modo manual.
 5. Antes de enviar la entrada se comprueban la ventana, su proceso, el tamaño, la posición, la estabilidad visual del objetivo y la ventana bajo el puntero. El movimiento deliberado y F10 permiten detener la reproducción. La acción ya emitida no se revierte.
 
 Los tipos `radio`, `ruc` y `guardar` se usan en el ejemplo. El reconocimiento del centro azul permite omitir el radio cuando ya está marcado. El paso `ruc` pide confirmación y solo admite 13 dígitos ASCII. El paso `guardar` también requiere confirmación. El asistente de IA no tiene acceso a una acción de escritura general.
@@ -79,6 +79,7 @@ Los tipos `radio`, `ruc` y `guardar` se usan en el ejemplo. El reconocimiento de
 - El constructor resuelve los nombres conocidos con la biblioteca obtenida de las rutinas. Un nombre nuevo o ambiguo genera un paso `aprender`. Se captura el botón indicado con F8 y se guarda como `clic` tras la aprobación. F7 corrige una propuesta cuando el aviso lo ofrece.
 - En modo visual, `punto` es el desplazamiento dentro del recorte. La detección recalcula las coordenadas para cada ventana y escala. La ubicación histórica `posicion_ventana` es informativa. El tipo `punto` usa la posición fija dentro del área cliente y requiere confirmación. No hay un clic fijo de respaldo ante fallos de detección.
 - El editor permite una espera, una pausa manual y texto de una línea con confirmación. El texto se guarda sin cifrar. Los nombres de pasos con texto libre no se agregan a la biblioteca rápida.
+- Los pasos de texto y RUC permiten `pegar` y `teclear`. [portapapeles.py](../portapapeles.py) guarda temporalmente el texto simple, usa el [formato de exclusión del historial de Windows](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats) y comprueba propietario y número de secuencia antes de restaurar. Con otros formatos se teclea sin alterar el portapapeles. La escritura Unicode espera de 0,75 a 1,25 segundos entre caracteres y vuelve a verificar el destino. La aplicación no puede asegurar que un campo acepte el pegado.
 - La opción de aprendizaje de IA conserva solo los clics aceptados, con sus recortes y el objetivo. Al solicitar un objetivo coincidente se reproduce localmente la secuencia con OpenCV y F8. La coincidencia normaliza acentos, espacios y mayúsculas. Si varios objetivos coinciden, el usuario selecciona la rutina. Una ejecución interrumpida puede dejar una secuencia parcial.
 - El mecanismo reutiliza ejemplos visuales. No hay entrenamiento de pesos de Qwen ni servidor neuronal instalado en el PC. Una tarea nueva de IA sigue necesitando el túnel y la autorización de envío.
 
@@ -127,7 +128,7 @@ Las coordenadas son enteros entre 0 y 1000, medidos desde la esquina superior iz
 En Windows con Python 3.13, ejecuta [Instalar.cmd](../Instalar.cmd) y, desde PowerShell en la raíz del proyecto, utiliza el entorno instalado.
 
 ```powershell
-.\.venv\Scripts\python.exe -B -m unittest -v test_bot test_editor
+.\.venv\Scripts\python.exe -B -m unittest -v test_bot test_editor test_tiempos
 .\.venv\Scripts\python.exe -B prueba_ventana.py
 .\.venv\Scripts\python.exe -B prueba_editor.py
 ```
@@ -135,7 +136,7 @@ En Windows con Python 3.13, ejecuta [Instalar.cmd](../Instalar.cmd) y, desde Pow
 | Comprobación de esta entrega | Resultado y límite |
 | --- | --- |
 | Instalación aislada | Se instalaron las versiones fijadas de NumPy, OpenCV y Pillow en una carpeta que contenía solo archivos de Git. |
-| [Pruebas unitarias](../test_bot.py) | Pasaron 34 casos entre la suite de base y las [pruebas del editor](../test_editor.py). Hay cobertura de reconocimiento, escalado, ambigüedad, grabación, cancelación, foco, RUC, transporte y validación de propuestas. Las pruebas no requieren red ni credenciales. |
+| [Pruebas unitarias](../test_bot.py) | Pasaron 48 casos entre la suite de base, las [pruebas del editor](../test_editor.py) y las [pruebas de tiempos y escritura](../test_tiempos.py). Las llamadas al portapapeles y a la entrada del escritorio se simulan. Las pruebas no requieren red ni credenciales. |
 | [Prueba de ventana](../prueba_ventana.py) | Capturó la ventana de demostración y activó sus tres botones mediante eventos de Tk. La prueba sustituye la entrada del ratón de Windows. |
 | [Prueba del editor](../prueba_editor.py) | Verifica las ventanas de edición, la lista por nombres, el orden, los PNG, el archivo JSON y la selección de una demostración local. Utiliza datos temporales. |
 | Modelo visual en Colab | En una escena sintética de 900 × 560 con dos botones, Qwen propuso el píxel (672, 257), dentro de «Continuar». La consulta tardó casi diez minutos mientras otra tarea ocupaba el servidor. No se enviaron pantallas de trabajo. |

@@ -185,13 +185,15 @@ class Aprendizaje(unittest.TestCase):
         paso = r.practica().pasos[0]
         paso.tipo = "texto"
         paso.texto = "Prueba única"
+        paso.escritura = "teclear"
         rutina = r.Rutina("Texto", [paso])
         rutina.guardar()
         self.s.confirmar = MagicMock(return_value=False)
         with patch.object(win, "enviar") as enviar:
             self.s.reproducir(r.cargar(rutina.archivo), automatico=True)
             self.s.confirmar.assert_called_once()
-            self.assertEqual(len(enviar.call_args.args[0]), 2*len(paso.texto))
+            self.assertEqual(enviar.call_count, len(paso.texto))
+            self.assertEqual(sum(len(c.args[0]) for c in enviar.call_args_list), 2*len(paso.texto))
             self.assertNotIn(r.clave(paso.nombre), r.catalogo([rutina]))
 
     def test_rechazar_atajos_en_texto(self):

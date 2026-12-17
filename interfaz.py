@@ -11,7 +11,7 @@ import vision
 import asistente
 import windows as win
 from motor import Sesion, Detenido
-from rutinas import TIPOS, Rutina, Paso, consulta, practica, cargar, recordar, clave
+from rutinas import ESCRITURAS, TIPOS, Rutina, Paso, consulta, practica, cargar, recordar, clave
 import rutinas
 
 import estilo
@@ -88,7 +88,7 @@ class Panel:
         self.root = root
         sx, sy = root.winfo_screenwidth(), root.winfo_screenheight()
         estilo.FACTOR = min(max(1, win.u.GetDpiForSystem()/96), sx/1120, (sy-90)/700)
-        root.title("Vision Bot   ·   Editor de rutinas")
+        root.title("Vision Bot   ·   Rutinas y tiempos")
         root.configure(bg=FONDO)
         ancho, alto = px(1040), px(690)
         root.geometry(f"{ancho}x{alto}+{(sx-ancho)//2}+{max(0,(sy-alto)//2-24)}")
@@ -320,11 +320,12 @@ class Panel:
         titulo = {"pausa":"Ⅱ   Intervención manual", "aprender":"Enseñar con F8", "espera":"Espera sin clic",
                   "punto":"Punto fijo en la ventana"}.get(paso.tipo, "")
         objetivo(self.preview, detalle, vacio=titulo)
-        texto = f"X {paso.punto[0]}   Y {paso.punto[1]}   ·   {paso.espera:g} s   ·   Clic en la imagen para ajustar."
+        demora = "1–2,5 s al azar" if paso.espera_aleatoria else f"{paso.espera:g} s fijos"
+        texto = f"X {paso.punto[0]}   Y {paso.punto[1]}   ·   {demora}   ·   Clic en la imagen para ajustar."
         if paso.tipo == "pausa":
             texto = paso.nombre
         if paso.tipo == "punto":
-            texto = f"Ventana  X {paso.posicion[0]}   Y {paso.posicion[1]}   ·   {paso.espera:g} s   ·   Requiere F8."
+            texto = f"Ventana  X {paso.posicion[0]}   Y {paso.posicion[1]}   ·   {demora}   ·   Requiere F8."
         if paso.tipo == "espera":
             texto = f"Espera {paso.espera:g} segundos antes de continuar."
         if paso.tipo == "aprender":
@@ -332,9 +333,9 @@ class Panel:
         if paso.tipo == "radio":
             texto = "Si R.U.C. ya está seleccionado, se omite este clic."
         if paso.tipo == "ruc":
-            texto = "F8 confirma la escritura de los 13 dígitos. El RUC no se guarda en la rutina."
+            texto = f"{ESCRITURAS[paso.escritura]}   ·   {demora}\nF8 confirma el RUC. No se guarda en la rutina."
         if paso.tipo == "texto":
-            texto = f"F8 confirma el clic y la escritura de «{paso.texto[:60]}»."
+            texto = f"{ESCRITURAS[paso.escritura]}   ·   {demora}\nF8 confirma la escritura de «{paso.texto[:33]}»."
         if paso.tipo == "guardar":
             texto = "Revisa el destino. F8 abre el diálogo para que elijas dónde guardar."
         self.descripcion.config(text=texto)

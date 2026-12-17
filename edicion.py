@@ -6,7 +6,7 @@ from pathlib import Path
 
 import cv2 as cv
 import vision
-from rutinas import (RECURSOS, TIPOS, VISUALES, Paso, Rutina, leer_png,
+from rutinas import (RECURSOS, TIPOS, VISUALES, ESCRITURAS, Paso, Rutina, leer_png,
                      catalogo, clave, secuencia, desde_texto)
 from estilo import (FONDO, PANEL, ALTO, LETRA, SUAVE, MENTA, ORO, px, fuente, bloque,
                     etiqueta, boton, campo, objetivo, punto_canvas)
@@ -191,9 +191,14 @@ class EditorPaso(Dialogo):
                                   values=list(TIPOS.values()), font=fuente(14))
         self.combo.pack(side="left", padx=px(12))
         self.combo.bind("<<ComboboxSelected>>", self.cambiar)
-        self.entrada_tiempo = campo(fila, self.segundos, width=6)
-        self.entrada_tiempo.pack(side="right")
-        etiqueta(fila, "Espera (s)", 14, LETRA, True).pack(side="right", padx=px(10))
+        self.entrada_tiempo = campo(fila, self.segundos, width=5)
+        self.demora = ttk.Combobox(fila, state="readonly", width=17, font=fuente(14),
+                                    values=("Aleatoria · 1–2,5 s", "Fija (s)"))
+        self.demora.current(0 if p.espera_aleatoria else 1)
+        self.demora.bind("<<ComboboxSelected>>", self.mostrar_demora)
+        self.demora.pack(side="right")
+        self.etiqueta_demora = etiqueta(fila, "Espera", 14, LETRA, True)
+        self.etiqueta_demora.pack(side="right", padx=px(8))
         barra = bloque(self.area)
         barra.pack(fill="x", pady=(px(14), px(8)))
         etiqueta(barra, "Botón y punto de clic", 15, LETRA, True).pack(side="left")
@@ -215,7 +220,13 @@ class EditorPaso(Dialogo):
         self.info.pack(side="left")
         self.centro = boton(xy, "Centrar", self.centrar, tam=13, pady=6)
         self.centro.pack(side="right")
-        self.texto_libre = campo(self.area, self.contenido)
+        self.fila_texto = bloque(self.area)
+        etiqueta(self.fila_texto, "Escritura", 14, LETRA, True).pack(side="left")
+        self.escritura = ttk.Combobox(self.fila_texto, state="readonly", width=21, font=fuente(14),
+                                      values=list(ESCRITURAS.values()))
+        self.escritura.set(ESCRITURAS[p.escritura])
+        self.escritura.pack(side="left", padx=px(10))
+        self.texto_libre = campo(self.fila_texto, self.contenido)
         self.ayuda = etiqueta(self.area, "", 14, SUAVE, anchor="w", justify="left", wraplength=px(625))
         self.ayuda.pack(fill="x", pady=(px(5), 0))
         self.mostrar(punto)
@@ -234,6 +245,19 @@ class EditorPaso(Dialogo):
         self.modo = list(TIPOS)[self.combo.current()]
         self.mostrar()
 
+    def mostrar_demora(self, *_):
+        self.entrada_tiempo.pack_forget()
+        self.demora.pack_forget()
+        self.etiqueta_demora.pack_forget()
+        if self.modo == "pausa":
+            return
+        if self.modo == "espera" or self.demora.current() == 1:
+            self.entrada_tiempo.pack(side="right", padx=(px(6), 0))
+        if self.modo != "espera":
+            self.demora.pack(side="right")
+        self.etiqueta_demora.config(text="Duración (s)" if self.modo == "espera" else "Espera")
+        self.etiqueta_demora.pack(side="right", padx=px(8))
+
     def mostrar(self, punto=None):
         t = self.modo
         p = self.base
@@ -243,10 +267,13 @@ class EditorPaso(Dialogo):
         self.poner(pos)
         for e in self.campos:
             e.config(state="normal" if visual or fijo else "disabled")
-        self.entrada_tiempo.config(state="disabled" if t == "pausa" else "normal")
+        self.mostrar_demora()
+        self.fila_texto.pack_forget()
         self.texto_libre.pack_forget()
+        if t in ("texto", "ruc"):
+            self.fila_texto.pack(before=self.ayuda, fill="x")
         if t == "texto":
-            self.texto_libre.pack(before=self.ayuda, fill="x")
+            self.texto_libre.pack(side="left", fill="x", expand=True)
         self.centro.config(state="normal" if visual else "disabled")
         self.lienzo.config(cursor="crosshair" if visual else "arrow")
         notas = {
@@ -348,7 +375,10 @@ class EditorPaso(Dialogo):
             tiempo = float(self.segundos.get().replace(",", ".")) if t != "pausa" else 0
         except ValueError:
             raise ValueError("Escribe la espera en segundos, por ejemplo 0,75.") from None
-        paso = Paso(self.nombre.get().strip(), tipo=t, espera=tiempo)
+        paso = Paso(self.nombre.get().strip(), tipo=t, espera=tiempo,
+                    espera_aleatoria=self.demora.current() == 0)
+        if t in ("ruc", "texto"):
+            paso.escritura = list(ESCRITURAS)[self.escritura.current()]
         if t == "texto":
             paso.texto = self.contenido.get()
         if t in VISUALES:
