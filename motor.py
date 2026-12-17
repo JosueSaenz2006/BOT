@@ -20,6 +20,7 @@ class Sesion:
         self.teclas = win.Controles()
         self.puntero = None
         self.indice = None
+        self.aprendida = None
 
     def revisar(self):
         if self.teclas.fin.is_set():
@@ -39,27 +40,40 @@ class Sesion:
         self.puntero = win.cursor() if activar else None
         self.teclas.vigilando = activar
 
-    def confirmar(self, titulo, mensaje, detalle=None):
+    def confirmar(self, titulo, mensaje, detalle=None, corregible=False):
         self.vigilar(False)
         self.teclas.aceptar.clear()
+        self.teclas.corregir.clear()
         self.avisar(titulo, mensaje, detalle)
         inicio = time.monotonic()
         while not self.teclas.aceptar.wait(.05):
             self.revisar()
+            if corregible and self.teclas.corregir.is_set():
+                return True
             if time.monotonic() - inicio > 300:
                 raise RuntimeError("Sesión cancelada por inactividad.")
         self.revisar()
+        return False
 
     def iniciar(self, modo, practica=None, **opciones):
         with self.teclas:
             if practica:
                 self.confirmar("Zona de práctica", "Con la práctica activa, pulsa F8 para empezar.")
+            elif modo == "capturar":
+                self.confirmar("Capturar botón", "Activa la ventana, apunta al botón y pulsa F8 sin hacer clic.")
+            elif modo == "memoria":
+                self.confirmar("Memoria local", "Reconozco el objetivo. Activa la ventana y pulsa F8. No se enviarán imágenes.")
             else:
                 self.confirmar("Selecciona la ventana", "Activa la ventana de destino y pulsa F8 para vincularla.")
             self.ventana = win.Ventana(win.activa(), practica)
             if practica and self.ventana.hwnd != practica:
                 raise RuntimeError("Para practicar activa solo la ventana de prueba.")
             self.dormir(.18)
+            if modo == "capturar":
+                frame, _, punto = self.leer_cursor()
+                if opciones.get("solo_punto"):
+                    return Paso("Punto", tipo="punto", posicion=punto)
+                return self.muestra(frame, punto, "Botón")
             if modo == "grabar":
                 return self.grabar()
             if modo == "ia":
@@ -70,6 +84,21 @@ class Sesion:
                 self.vigilar(False)
                 self.dormir(.8)
             return resultado
+
+    def leer_cursor(self):
+        frame, rect = self.ventana.capturar()
+        x, y = win.cursor()
+        punto = (x-rect[0], y-rect[1])
+        self.ventana.verificar(rect, punto)
+        self.revisar()
+        return frame, rect, punto
+
+    @staticmethod
+    def muestra(frame, punto, nombre, espera=.75, tipo="clic"):
+        zona, offset = vision.recorte(frame, *punto)
+        if vision.sin_detalle(zona):
+            raise ValueError("Zona sin detalle. Apunta al texto o al icono del botón.")
+        return Paso(nombre, zona, offset, tipo, espera, punto)
 
     def grabar(self):
         rutina = Rutina.nueva()
@@ -117,7 +146,8 @@ class Sesion:
                 continue
             espera = .6 if ultimo is None else round(min(5, max(.55, t-ultimo)), 2)
             ultimo = t
-            rutina.pasos.append(Paso(f"Clic {len(rutina.pasos)+1}", zona, punto, espera=espera))
+            rutina.pasos.append(Paso(f"Clic {len(rutina.pasos)+1}", zona, punto, espera=espera,
+                                     posicion=(x-ox, y-oy)))
             self.avisar(f"Grabando · {len(rutina.pasos)} clics", "F9 guarda la rutina. F10 descarta la grabación.", (zona, punto))
         self.teclas.grabando = False
         self.revisar()
@@ -153,12 +183,24 @@ class Sesion:
                 raise RuntimeError(f"No encontré «{paso.nombre}». Revisa el zoom o graba ese control.")
             self.dormir(.32)
 
-    def ejecutar(self, frame, rect, punto, titulo, manual, ruc="", ia=False):
-        destino = rect[0]+punto[0], rect[1]+punto[1]
-        detalle = (*vision.recorte(frame, *punto, 200, 88), destino)
-        if manual:
+    def ejecutar(self, frame, rect, punto, titulo, manual, ruc="", ia=False, corregible=False, texto=""):
+        corregido = False
+        while True:
+            destino = rect[0]+punto[0], rect[1]+punto[1]
+            detalle = (*vision.recorte(frame, *punto, 200, 88), destino)
+            if not manual:
+                break
             mensaje = "F8 confirma el clic" + (f" y escribe {ruc}" if ruc else "")
-            self.confirmar(titulo, mensaje + ". F10 cancela.", detalle)
+            if texto:
+                mensaje = f"F8 confirma el clic y escribe «{texto[:50]}{'…' if len(texto)>50 else ''}»"
+            if corregible:
+                mensaje += ". F7 corrige con el cursor y aprende"
+            if not self.confirmar(titulo, mensaje + ".", detalle, corregible):
+                break
+            frame, rect, punto = self.leer_cursor()
+            self.muestra(frame, punto, "Corrección")
+            corregido = True
+        if manual:
             self.vigilar(True)
         self.avisar(titulo, "Verificando la posición antes del clic…", detalle)
         self.dormir(.2)
@@ -177,14 +219,21 @@ class Sesion:
         if win.cursor() != destino:
             raise Detenido
         win.clic()
-        if ruc:
+        if ruc or texto:
             self.dormir(.18)
             self.ventana.verificar(rect, punto)
             self.revisar()
-            win.escribir_ruc(ruc)
+            if ruc:
+                win.escribir_ruc(ruc)
+            else:
+                win.escribir_texto(texto)
+        return frame, punto, corregido
 
-    def reproducir(self, rutina, automatico=False, ruc="", desde=0):
-        total = len(rutina.pasos)
+    def reproducir(self, rutina, automatico=False, ruc="", desde=0, aprender=False, hasta=None):
+        total = len(rutina.pasos) if hasta is None else min(hasta, len(rutina.pasos))
+        if not 0 <= desde < total:
+            raise ValueError("Añade al menos un paso para iniciar la rutina.")
+        rutina.validar()
         for i in range(desde, total):
             self.indice = i
             self.revisar()
@@ -194,19 +243,38 @@ class Sesion:
             if paso.tipo == "pausa":
                 self.confirmar(f"Tu turno  ·  {i+1}/{total}", paso.nombre)
                 continue
-            self.vigilar(True)
-            self.avisar(titulo, "Mueve el ratón para detener la reproducción.")
+            self.vigilar(paso.tipo != "aprender")
+            self.avisar(titulo, "Preparando el paso…" if paso.tipo == "aprender" else "Mueve el ratón para detener la reproducción.")
             self.dormir(paso.espera)
-            frame, rect, marca = self.buscar(paso, titulo)
-            if paso.tipo == "radio" and vision.radio_marcado(frame, marca):
-                self.avisar(titulo, "R.U.C. ya está seleccionado. Se omite el clic.")
-                self.dormir(.5)
+            if paso.tipo == "espera":
                 continue
+            if paso.tipo == "aprender":
+                self.confirmar(titulo, "Enséñame el botón. Apunta sin pulsar y usa F8. Guardaré el recorte al confirmar.")
+                frame, rect, punto = self.leer_cursor()
+                self.muestra(frame, punto, paso.nombre)
+            elif paso.tipo == "punto":
+                frame, rect = self.ventana.capturar()
+                punto = paso.posicion
+            else:
+                frame, rect, marca = self.buscar(paso, titulo)
+                punto = marca.punto
+                if paso.tipo == "radio" and vision.radio_marcado(frame, marca):
+                    self.avisar(titulo, "R.U.C. ya está seleccionado. Se omite el clic.")
+                    self.dormir(.5)
+                    continue
             dato = ruc if paso.tipo == "ruc" else ""
             if paso.tipo == "ruc" and not (len(dato) == 13 and dato.isascii() and dato.isdigit()):
                 raise ValueError("Se requiere un RUC válido de 13 dígitos.")
-            manual = not automatico or paso.tipo in ("ruc", "guardar")
-            self.ejecutar(frame, rect, marca.punto, titulo, manual, dato)
+            manual = not automatico or paso.tipo in ("ruc", "texto", "guardar", "aprender", "punto")
+            corregible = paso.tipo == "aprender" or (aprender and paso.tipo == "clic")
+            visto, destino, corregido = self.ejecutar(
+                frame, rect, punto, titulo, manual, dato, corregible=corregible,
+                texto=paso.texto if paso.tipo == "texto" else "")
+            if paso.tipo == "aprender" or corregido:
+                borrador = rutina.copia() if rutina.archivo else rutina.copia(rutina.nombre[:60]+" · aprendida")
+                borrador.pasos[i] = self.muestra(visto, destino, paso.nombre, paso.espera)
+                borrador.guardar()
+                self.aprendida = rutina = borrador
         self.revisar()
         return f"Rutina completada · {total-desde} pasos."
 
@@ -240,7 +308,7 @@ class Sesion:
                 raise propuesta
             return propuesta
 
-    def guiar(self, meta, modelo, limite):
+    def guiar(self, meta, modelo, limite, aprender=False):
         previos = []
         for n in range(limite):
             titulo = f"Colab · {n+1}/{limite}"
@@ -250,6 +318,15 @@ class Sesion:
             propuesta = self.consultar(titulo, frame, meta, modelo, previos)
             if propuesta.accion != "clic":
                 return ("Tu turno. " if propuesta.accion == "manual" else "Fin. ") + propuesta.motivo
-            self.ejecutar(frame, rect, propuesta.punto, propuesta.motivo, True, ia=True)
+            visto, destino, corregido = self.ejecutar(
+                frame, rect, propuesta.punto, propuesta.motivo, True, ia=True, corregible=aprender)
+            if aprender:
+                nombre = propuesta.motivo.strip() or f"Botón {n+1}"
+                muestra = self.muestra(visto, destino, nombre)
+                borrador = (self.aprendida.copia() if self.aprendida else
+                            Rutina("IA · " + " ".join(meta.split())[:55], objetivo=meta))
+                borrador.pasos.append(muestra)
+                borrador.guardar()
+                self.aprendida = borrador
             previos.append(propuesta.motivo)
         return f"Se alcanzó el límite elegido de {limite} clic(s)."

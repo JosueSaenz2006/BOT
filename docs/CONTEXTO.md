@@ -2,7 +2,7 @@
 
 [Inicio](../README.md) · [Manual de uso](MANUAL.md) · [Arquitectura](#arquitectura) · [Colab](#colab) · [Verificación](#verificacion) · [Próximos pasos](#pendientes)
 
-Este documento permite retomar el proyecto sin depender de la conversación en la que se creó. Describe el estado de la primera entrega del 17 de diciembre de 2026. Para los controles de la interfaz y el procedimiento paso a paso, consulta el [manual ilustrado](MANUAL.md).
+Este documento permite retomar el proyecto sin depender de la conversación en la que se creó. Describe el editor de rutinas y la memoria por ejemplos incorporados el 17 de diciembre de 2026. Para los controles de la interfaz y el procedimiento paso a paso, consulta el [manual ilustrado](MANUAL.md).
 
 ## Objetivo y decisiones
 
@@ -56,6 +56,7 @@ flowchart TD
 | [Iniciar.cmd](../Iniciar.cmd) y [Instalar.cmd](../Instalar.cmd) | Inicio con el entorno de proyecto cuando existe e instalación opcional en `.venv`. |
 | [app.py](../app.py) | Comprueba Windows, configura la escala de pantalla e inicia Tk. |
 | [interfaz.py](../interfaz.py) | Panel, edición, demostración, aviso flotante y círculo del objetivo. Tk se actualiza en el hilo principal a través de una cola. |
+| [edicion.py](../edicion.py) y [estilo.py](../estilo.py) | Constructor por nombres y PNG, edición de pasos y JSON, conversión del clic de la vista ampliada a píxeles del recorte. |
 | [motor.py](../motor.py) | Coordina el estado de una sesión, las pausas, la búsqueda, la verificación y las confirmaciones. El trabajador de red solo devuelve una propuesta. |
 | [windows.py](../windows.py) | Usa `PrintWindow` para capturar el área cliente, escucha eventos temporales de ratón, registra atajos globales durante la sesión y ejecuta la entrada autorizada con `SendInput`. |
 | [vision.py](../vision.py) | Escala de grises, Sobel, búsqueda y comparación de recortes, selección del radio R.U.C. y comprobación de cambios. |
@@ -67,11 +68,19 @@ flowchart TD
 
 1. El usuario vincula una ventana mediante F8. Durante la grabación el programa mantiene en memoria los cuatro fotogramas más recientes. La pulsación izquierda se asocia con un fotograma anterior de antigüedad máxima de 0,55 segundos.
 2. El recorte tiene hasta 144 × 64 píxeles. El punto del clic se guarda relativo al origen del recorte. Así se conservan los desplazamientos al pulsar cerca de un borde. Las zonas con muy poco contraste se omiten.
-3. F9 guarda hasta 100 pasos en `datos/<identificador>.json`. El formato de versión 1 guarda `nombre` y `pasos`. Cada paso contiene `nombre`, `tipo`, `punto`, `espera` en segundos y `png` en Base64 o nulo para una pausa. Base64 no cifra los recortes.
+3. F9 guarda hasta 100 pasos en `datos/<identificador>.json`. El formato 2 separa imágenes en `datos/imagenes/` con nombres derivados del contenido. El JSON conserva nombre, objetivo, pasos, tipo, espera y, según la acción, imagen, punto dentro del recorte, posición de ventana y texto. El lector acepta el formato 1 con PNG en Base64. La conversión se realiza al guardar con reemplazo atómico del JSON.
 4. La reproducción usa el tiempo entre clics con límites de 0,55 y 5 segundos para las grabaciones. Espera aproximadamente 12 segundos por control y rechaza coincidencias ambiguas. F8 confirma los clics en modo manual.
 5. Antes de enviar la entrada se comprueban la ventana, su proceso, el tamaño, la posición, la estabilidad visual del objetivo y la ventana bajo el puntero. El movimiento deliberado y F10 permiten detener la reproducción. La acción ya emitida no se revierte.
 
 Los tipos `radio`, `ruc` y `guardar` se usan en el ejemplo. El reconocimiento del centro azul permite omitir el radio cuando ya está marcado. El paso `ruc` pide confirmación y solo admite 13 dígitos ASCII. El paso `guardar` también requiere confirmación. El asistente de IA no tiene acceso a una acción de escritura general.
+
+### Biblioteca y memoria por demostración
+
+- El constructor resuelve los nombres conocidos con la biblioteca obtenida de las rutinas. Un nombre nuevo o ambiguo genera un paso `aprender`. Se captura el botón indicado con F8 y se guarda como `clic` tras la aprobación. F7 corrige una propuesta cuando el aviso lo ofrece.
+- En modo visual, `punto` es el desplazamiento dentro del recorte. La detección recalcula las coordenadas para cada ventana y escala. La ubicación histórica `posicion_ventana` es informativa. El tipo `punto` usa la posición fija dentro del área cliente y requiere confirmación. No hay un clic fijo de respaldo ante fallos de detección.
+- El editor permite una espera, una pausa manual y texto de una línea con confirmación. El texto se guarda sin cifrar. Los nombres de pasos con texto libre no se agregan a la biblioteca rápida.
+- La opción de aprendizaje de IA conserva solo los clics aceptados, con sus recortes y el objetivo. Al solicitar un objetivo coincidente se reproduce localmente la secuencia con OpenCV y F8. La coincidencia normaliza acentos, espacios y mayúsculas. Si varios objetivos coinciden, el usuario selecciona la rutina. Una ejecución interrumpida puede dejar una secuencia parcial.
+- El mecanismo reutiliza ejemplos visuales. No hay entrenamiento de pesos de Qwen ni servidor neuronal instalado en el PC. Una tarea nueva de IA sigue necesitando el túnel y la autorización de envío.
 
 ### Ajustes de reconocimiento
 
@@ -118,15 +127,17 @@ Las coordenadas son enteros entre 0 y 1000, medidos desde la esquina superior iz
 En Windows con Python 3.13, ejecuta [Instalar.cmd](../Instalar.cmd) y, desde PowerShell en la raíz del proyecto, utiliza el entorno instalado.
 
 ```powershell
-.\.venv\Scripts\python.exe -B -m unittest -v test_bot
+.\.venv\Scripts\python.exe -B -m unittest -v test_bot test_editor
 .\.venv\Scripts\python.exe -B prueba_ventana.py
+.\.venv\Scripts\python.exe -B prueba_editor.py
 ```
 
 | Comprobación de esta entrega | Resultado y límite |
 | --- | --- |
 | Instalación aislada | Se instalaron las versiones fijadas de NumPy, OpenCV y Pillow en una carpeta que contenía solo archivos de Git. |
-| [Pruebas unitarias](../test_bot.py) | Pasaron 20 casos de reconocimiento, escalado, ambigüedad, grabación, cancelación, foco, RUC, transporte y validación de propuestas. Las pruebas no requieren red ni credenciales. |
+| [Pruebas unitarias](../test_bot.py) | Pasaron 34 casos entre la suite de base y las [pruebas del editor](../test_editor.py). Hay cobertura de reconocimiento, escalado, ambigüedad, grabación, cancelación, foco, RUC, transporte y validación de propuestas. Las pruebas no requieren red ni credenciales. |
 | [Prueba de ventana](../prueba_ventana.py) | Capturó la ventana de demostración y activó sus tres botones mediante eventos de Tk. La prueba sustituye la entrada del ratón de Windows. |
+| [Prueba del editor](../prueba_editor.py) | Verifica las ventanas de edición, la lista por nombres, el orden, los PNG, el archivo JSON y la selección de una demostración local. Utiliza datos temporales. |
 | Modelo visual en Colab | En una escena sintética de 900 × 560 con dos botones, Qwen propuso el píxel (672, 257), dentro de «Continuar». La consulta tardó casi diez minutos mientras otra tarea ocupaba el servidor. No se enviaron pantallas de trabajo. |
 | Portal real | El reconocimiento de los controles se verificó con ejemplos. No se realizó una consulta real, una impresión ni una descarga de certificado. |
 

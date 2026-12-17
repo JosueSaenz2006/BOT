@@ -1,6 +1,6 @@
 # Manual de Vision Bot
 
-[Inicio](../README.md) · [Instalación](#instalar) · [Práctica](#practica) · [Grabación](#grabar) · [Consulta por RUC](#ruc) · [Asistente IA](#asistente) · [Problemas frecuentes](#problemas)
+[Inicio](../README.md) · [Instalación](#instalar) · [Práctica](#practica) · [Editor](#editor) · [JSON](#json) · [Grabación](#grabar) · [Consulta por RUC](#ruc) · [Asistente IA](#asistente) · [Problemas frecuentes](#problemas)
 
 **Si el punto marcado no es el que quieres, pulsa F10.** Este atajo detiene la sesión. No revierte los clics que ya se hicieron.
 
@@ -34,6 +34,7 @@ La esquina superior derecha muestra el dispositivo OpenCL detectado o el modo CP
 | En este momento | Acción |
 | --- | --- |
 | El panel se oculta y pide una ventana | Activa la ventana correcta y pulsa **F8**. |
+| Quieres corregir la marca y el aviso ofrece F7 | Apunta al lugar correcto sin hacer clic, pulsa **F7** y revisa el nuevo círculo antes de pulsar **F8**. |
 | Aparece una marca sobre un botón | Revisa el punto y pulsa **F8** si lo apruebas. |
 | El aviso indica **Tu turno** | Completa la tarea manualmente. Pulsa **F8** cuando estés listo. |
 | Aparece **Grabando** | Haz clic en los controles. Pulsa **F9** para guardar. |
@@ -44,6 +45,62 @@ En algunos portátiles hay que mantener **Fn** para usar las teclas de función.
 
 <a id="grabar"></a>
 ## 3. Enseñar una rutina propia
+
+<a id="editor"></a>
+### Crear una rutina por nombres o imágenes
+
+1. En **Rutinas**, pulsa **+ Nueva** y escribe el nombre. Puedes usar **Usar ejemplo** para cargar una secuencia inicial.
+2. Haz clic en los botones de la biblioteca o escribe, por ejemplo, `Consultar, Imprimir certificado, Continuar`. También puedes pegar una línea por botón. **Añadir PNG** permite seleccionar varios recortes guardados dentro de la carpeta del proyecto. El centro de cada recorte se usa como punto inicial.
+3. Pulsa **Crear rutina**. Para insertar después de la fila seleccionada, utiliza **Por nombres** o **+ Paso**. Se admiten hasta 100 pasos.
+4. Si el nombre es desconocido o hay varios controles distintos con ese nombre, la fila mostrará **Enseñar**. Durante la ejecución apunta al botón sin pulsarlo y usa **F8**. Una vez que veas el círculo, **F7** corrige la posición y **F8** autoriza el clic y guarda el recorte. En las siguientes ejecuciones esa fila será de tipo **Clic**.
+5. Tras comprobar la secuencia, activa **Clics automáticos entre pausas** y pulsa **Iniciar rutina**. Vincula la ventana correcta con F8. Las acciones que necesitan confirmación siguen pidiéndola.
+
+![Crear una rutina con la biblioteca de botones](img/nueva.png)
+
+### Editar un paso
+
+Haz doble clic en cualquier fila o selecciona **Editar paso**. Para mover un paso usa **↑** o **↓**. Puedes duplicarlo o quitarlo. El ejemplo integrado se conserva al editarlo y tus cambios se guardan en una copia.
+
+![Editor de un paso con selector de acción y punto de clic](img/paso.png)
+
+- **Capturar con F8** oculta el editor para que actives la ventana y apuntes al botón sin hacer clic. Al pulsar F8 vuelves al editor. Para sustituir el recorte por uno ya preparado usa **Cargar PNG**. El archivo debe estar en el proyecto y medir de 7 × 7 a 500 × 300 píxeles, con un máximo de 1 MB.
+- Haz clic sobre la vista previa para ubicar la marca o introduce **X** e **Y** en píxeles. El origen es la esquina superior izquierda. **Centrar** coloca la marca en el centro.
+- **Espera (s)** acepta de 0 a 30 segundos antes de actuar. **Guardar paso** confirma la edición. También puedes usar Ctrl + Intro.
+
+| Acción | Cómo funciona |
+| --- | --- |
+| Clic | Busca la imagen y aplica el desplazamiento X e Y dentro de ella. En modo manual puedes corregir la marca con F7. El clic aprobado sustituye la referencia de ese paso cuando hay una corrección. |
+| Enseñar | Captura un ejemplo cuando se ejecuta por primera vez. Pide confirmación antes del clic. |
+| Punto fijo | X e Y se miden en el área de la ventana, sin el marco ni el título. Funciona al mover la ventana. Si cambia el diseño, revisa el destino. Siempre pide F8. |
+| Espera | Espera el tiempo indicado sin hacer clic. |
+| Pausa | Muestra la instrucción y espera F8. |
+| Selección | Omite el clic si detecta el centro azul característico de R.U.C. |
+| Escribir RUC | Pide F8, pulsa en el campo y escribe los 13 dígitos del panel. |
+| Escribir texto | Pide F8, pulsa en el campo y escribe hasta 200 caracteres visibles en una línea. El contenido queda en el JSON. Evita contraseñas o secretos. |
+| Confirmar clic | Pide F8 aunque se haya activado la ejecución automática. |
+
+<a id="json"></a>
+### Editar el JSON
+
+Pulsa **{ } JSON**. Cambia los valores y usa **Validar y guardar**. Si hay un error, corrige el paso indicado. Si editas desde un editor externo, usa **Rutina → Recargar desde JSON** antes de seguir. El botón **JSON** muestra el nombre del archivo de `datos/`.
+
+![Edición de la secuencia en formato JSON](img/json.png)
+
+Ejemplo completo para enseñar un botón y esperar un segundo. Pégalo en una rutina nueva para mantener tus otras secuencias intactas.
+
+```json
+{
+  "version": 2,
+  "nombre": "Aprender una búsqueda",
+  "objetivo": "",
+  "pasos": [
+    {"nombre": "Buscar", "tipo": "aprender", "espera": 0.75},
+    {"nombre": "Esperar resultado", "tipo": "espera", "espera": 1}
+  ]
+}
+```
+
+Después de la primera confirmación, la fila aprendida guarda `imagen`, `punto` dentro de la imagen y `posicion_ventana` observada al capturar. Para un clic visual cambia `punto`. El bot sigue buscando la imagen. Solo el tipo `punto` usa directamente `posicion_ventana`. Si la imagen no coincide, la app se detiene sin recurrir a una posición antigua.
 
 ### Grabar
 
@@ -61,15 +118,15 @@ Se registran los clics izquierdos y los pequeños recortes que permiten localiza
 
 ### Editar y repetir
 
-- Abre **Editar → Renombrar rutina** y usa un nombre que indique la tarea.
-- Selecciona una fila para cambiar su descripción, quitar el paso o insertar una pausa después. Escribe una instrucción concreta para la pausa, por ejemplo «Selecciona el periodo y pulsa F8». Cambiar la descripción conserva la imagen que se buscará.
+- Abre **Rutina → Renombrar** y usa un nombre que indique la tarea.
+- Selecciona una fila para cambiar su descripción, quitar el paso o insertar **+ Paso → Pausa** después. Escribe una instrucción concreta para la pausa, por ejemplo «Selecciona el periodo y pulsa F8». Cambiar la descripción conserva la imagen que se buscará.
 - Editar la rutina de ejemplo crea una copia. Las modificaciones de una rutina grabada se guardan en esa misma rutina.
 - Vuelve al estado inicial de la ventana. En la Calculadora, pulsa **C**. Vuelve al panel, elige tu grabación y pulsa **Iniciar rutina**. Activa la Calculadora, pulsa **F8** y aprueba los clics. Para este ejercicio el resultado esperado es **5**.
 - Para reanudar una parte, prepara la pantalla que corresponde a ese punto, selecciona la fila y activa **Empezar en el paso … seleccionado**. Revísalo después de un error para evitar repetir pasos ya ejecutados.
 
 ### Conservar o retirar una grabación
 
-En `datos/` encontrarás un JSON por rutina. El campo `nombre` identifica la grabación y cada campo `png` contiene un recorte. Cierra el panel antes de copiar un JSON a otra instalación o de retirarlo. Abre de nuevo el panel para recargar la lista.
+En `datos/` encontrarás un JSON por rutina. Las imágenes se guardan en `datos/imagenes/` y pueden estar compartidas por varios pasos. Para transferir las rutinas, copia los JSON junto con esa subcarpeta. Usa **Rutina → Archivar rutina** para mover un JSON a `datos/papelera/`. Para restaurarlo, devuelve el archivo a `datos/` y vuelve a abrir el panel. Archivar conserva los PNG. Las grabaciones de versión 1 se convierten al guardarlas.
 
 > Evita grabar contraseñas, documentos privados o formularios con datos sensibles. Un recorte puede contener lo que se veía cerca del clic. La carpeta `datos/` está excluida de Git.
 
@@ -96,7 +153,7 @@ Incluso con clics automáticos, los pasos 02 y 09 piden confirmación y las tres
 <a id="asistente"></a>
 ## 5. Pedir ayuda al modelo en Colab
 
-Esta pestaña requiere una sesión de Colab con un modelo visual servido mediante llama.cpp y un túnel SSH ya activo. La instalación del bot no crea ese servicio ni incorpora credenciales. Si no tienes el túnel, **Rutinas** y la práctica siguen disponibles.
+Las propuestas nuevas requieren una sesión de Colab con un modelo visual servido mediante llama.cpp y un túnel SSH ya activo. La instalación del bot no crea ese servicio ni incorpora credenciales. Si no tienes el túnel, **Rutinas** y la práctica siguen disponibles.
 
 ![Asistente IA con el modelo de visión detectado y el permiso de envío sin marcar](img/ia.png)
 
@@ -107,6 +164,14 @@ Esta pestaña requiere una sesión de Colab con un modelo visual servido mediant
 5. Si autorizaste varias propuestas, el programa toma una nueva captura después de cada clic confirmado hasta que el modelo termina, pide intervención o se alcanza el límite.
 
 **Qué viaja al modelo.** El túnel comienza en este equipo y termina en Colab. Por cada propuesta se envían el área cliente completa de la ventana, el objetivo y las descripciones de clics confirmados en esa sesión. En el navegador pueden verse pestañas, direcciones y documentos. Una captura ya enviada no se puede retirar pulsando F10.
+
+### Aprender de la IA y repetir sin conexión
+
+Activa **Aprender de mis confirmaciones y guardar los recortes** antes de pedir una propuesta. Para consultar a Colab también debes marcar la autorización de envío. Si hace falta corregir un punto, mueve el cursor al lugar correcto y pulsa **F7** antes de confirmar con **F8**.
+
+Tras cada clic aprobado se guarda una rutina editable con el objetivo y los recortes. Si cancelas, se mantienen los pasos ya confirmados. Para repetir los clics, abre la rutina guardada o escribe de nuevo el mismo objetivo en el asistente. Este último respeta el máximo de propuestas indicado. La consulta de estado del túnel al abrir la pestaña no envía imágenes.
+
+El aprendizaje consiste en reutilizar ejemplos locales con OpenCV. El modelo de Colab conserva sus pesos originales. Si quieres pedir una propuesta diferente para el mismo objetivo, deja vacío el campo `objetivo` de la rutina anterior en el editor JSON o archívala. Cuando no quieras guardar nuevos recortes del asistente, deja desmarcada la opción de aprendizaje.
 
 ### Cambiar de puerto o modelo
 

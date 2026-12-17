@@ -186,7 +186,14 @@ def clic():
 def escribir_ruc(ruc):
     if not (ruc.isascii() and ruc.isdigit() and len(ruc) == 13):
         raise ValueError("Introduce un RUC de 13 dígitos.")
-    enviar([Input(1, Entrada(tecla=Tecla(scan=ord(d), flags=f))) for d in ruc for f in (4, 6)])
+    escribir_texto(ruc)
+
+
+def escribir_texto(texto):
+    if not texto.strip() or len(texto) > 200 or not texto.isprintable():
+        raise ValueError("Solo se admite texto de una línea, hasta 200 caracteres.")
+    unidades = memoryview(texto.encode("utf-16-le")).cast("H")
+    enviar([Input(1, Entrada(tecla=Tecla(scan=unidad, flags=f))) for unidad in unidades for f in (4, 6)])
 
 
 class Controles:
@@ -196,6 +203,7 @@ class Controles:
         self.guardar = threading.Event()
         self.listo = threading.Event()
         self.aceptar = threading.Event()
+        self.corregir = threading.Event()
         self.clics = Queue()
         self.grabando = False
         self.vigilando = False
@@ -235,7 +243,7 @@ class Controles:
         hook = None
         atajos = []
         try:
-            for key in (8, 9, 10):
+            for key in (7, 8, 9, 10):
                 if not u.RegisterHotKey(None, key, 0x4000, 0x6F + key):
                     self.error = f"F{key} está ocupado. Libera el atajo y vuelve a intentar."
                     return
@@ -248,7 +256,7 @@ class Controles:
             msg = w.MSG()
             while u.GetMessageW(c.byref(msg), None, 0, 0) > 0:
                 if msg.message == 0x312:
-                    {8: self.aceptar, 9: self.guardar, 10: self.fin}[msg.wParam].set()
+                    {7: self.corregir, 8: self.aceptar, 9: self.guardar, 10: self.fin}[msg.wParam].set()
                 else:
                     u.TranslateMessage(c.byref(msg))
                     u.DispatchMessageW(c.byref(msg))

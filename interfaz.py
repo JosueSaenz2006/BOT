@@ -5,104 +5,19 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 import cv2 as cv
-from PIL import Image, ImageTk
+from dataclasses import replace
 
 import vision
 import asistente
 import windows as win
 from motor import Sesion, Detenido
-from rutinas import DATOS, Rutina, Paso, consulta, practica, cargar
+from rutinas import TIPOS, Rutina, Paso, consulta, practica, cargar, recordar, clave
+import rutinas
 
-FONDO = "#0b1019"
-PANEL = "#121b28"
-ALTO = "#1c293a"
-LINEA = "#263448"
-LETRA = "#eff5ff"
-SUAVE = "#a1b1c8"
-MENTA = "#54e1c5"
-TINTA = "#0c2727"
-AZUL = "#88baff"
-ORO = "#ffc681"
-ROJO = "#ff878e"
-SELEC = "#19383e"
-FACTOR = 1
-
-
-def px(n):
-    return round(n * FACTOR)
-
-
-def fuente(n, negrita=False):
-    return ("Segoe UI", -px(n), "bold" if negrita else "normal")
-
-
-def bloque(padre, color=PANEL, borde=False, **kw):
-    return tk.Frame(padre, bg=color, highlightthickness=int(borde), highlightbackground=LINEA, **kw)
-
-
-def etiqueta(padre, texto, tam=14, color=LETRA, bold=False, **kw):
-    return tk.Label(padre, text=texto, font=fuente(tam, bold), bg=padre["bg"],
-                    fg=color, bd=0, padx=0, pady=0, **kw)
-
-
-def boton(padre, nombre, accion, primario=False, tam=14, padx=15, pady=9, **kw):
-    base, hover, fg = (MENTA, "#86f5de", TINTA) if primario else (ALTO, "#2b3d53", LETRA)
-    b = tk.Button(padre, text=nombre, command=accion, bg=base, fg=fg,
-                  bd=0, relief="flat", activebackground=hover, activeforeground=fg,
-                  font=fuente(tam, True), cursor="hand2", padx=px(padx), pady=px(pady), **kw)
-    b.bind("<Enter>", lambda _: b.configure(bg=hover))
-    b.bind("<Leave>", lambda _: b.configure(bg=base))
-    return b
-
-
-def campo(padre, valor, **kw):
-    return tk.Entry(padre, textvariable=valor, insertbackground=MENTA,
-                    highlightcolor=MENTA, highlightbackground=LINEA, highlightthickness=1,
-                    bg=FONDO, fg=LETRA, bd=px(8), relief="flat", font=fuente(15), **kw)
-
-
-def check(padre, texto, variable):
-    return tk.Checkbutton(padre, text=texto, font=fuente(14), anchor="w", variable=variable,
-                          selectcolor=FONDO, bg=padre["bg"], fg=LETRA, cursor="hand2",
-                          activeforeground=MENTA, activebackground=padre["bg"], bd=0, padx=0)
-
-
-def foto(bgr, zoom=1):
-    rgb = Image.fromarray(cv.cvtColor(bgr, cv.COLOR_BGR2RGB))
-    if zoom != 1:
-        rgb = rgb.resize((round(rgb.width*zoom), round(rgb.height*zoom)), Image.Resampling.LANCZOS)
-    return ImageTk.PhotoImage(rgb)
-
-
-def objetivo(canvas, detalle, limite=3):
-    canvas.delete("all")
-    w, h = int(canvas["width"]), int(canvas["height"])
-    for i in range(w//2 % px(18), w, px(18)):
-        for j in range(h//2 % px(18), h, px(18)):
-            canvas.create_rectangle(i, j, i+1, j+1, fill="#243348", width=0)
-    if detalle is None:
-        canvas.create_text(w//2, h//2, text="Ⅱ    Intervención manual", fill=ORO, font=fuente(16, True))
-        return
-    imagen, (x, y) = detalle
-    ih, iw = imagen.shape[:2]
-    escala = min(px(limite), (w-px(30))/iw, (h-px(24))/ih)
-    canvas.foto = foto(imagen, escala)
-    canvas.create_image(w//2, h//2, image=canvas.foto)
-    cx, cy = round(w/2+(x-iw/2)*escala), round(h/2+(y-ih/2)*escala)
-    r = px(9)
-    for color, grosor in ((FONDO, 4), (MENTA, 2)):
-        canvas.create_oval(cx-r, cy-r, cx+r, cy+r, outline=color, width=grosor)
-    canvas.create_oval(cx-3, cy-3, cx+3, cy+3, fill=MENTA, outline=FONDO)
-
-
-def insignia(padre):
-    c = tk.Canvas(padre, width=px(40), height=px(40), bg=padre["bg"], highlightthickness=0)
-    for a, b in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
-        c.create_line(*[px(i) for i in (20+a*8, 20+b*17, 20+a*17, 20+b*17,
-                                         20+a*17, 20+b*8)], fill=MENTA, width=px(3))
-    c.create_oval(px(11), px(11), px(29), px(29), width=px(2), outline=MENTA)
-    c.create_oval(px(17), px(17), px(23), px(23), fill=MENTA, width=0)
-    return c
+import estilo
+from estilo import (FONDO, PANEL, ALTO, LINEA, LETRA, SUAVE, MENTA, TINTA, AZUL, ORO, ROJO, SELEC,
+                    px, fuente, bloque, etiqueta, boton, campo, check, foto, objetivo, insignia)
+from edicion import EditorPaso, EditorJSON, CrearRutina
 
 
 class Aviso:
@@ -170,11 +85,10 @@ class Aviso:
 
 class Panel:
     def __init__(self, root):
-        global FACTOR
         self.root = root
         sx, sy = root.winfo_screenwidth(), root.winfo_screenheight()
-        FACTOR = min(max(1, win.u.GetDpiForSystem()/96), sx/1120, (sy-90)/700)
-        root.title("Vision Bot   ·   Automatización visual")
+        estilo.FACTOR = min(max(1, win.u.GetDpiForSystem()/96), sx/1120, (sy-90)/700)
+        root.title("Vision Bot   ·   Editor de rutinas")
         root.configure(bg=FONDO)
         ancho, alto = px(1040), px(690)
         root.geometry(f"{ancho}x{alto}+{(sx-ancho)//2}+{max(0,(sy-alto)//2-24)}")
@@ -189,14 +103,16 @@ class Panel:
         self.conectando = False
         self.limite = tk.IntVar(value=1)
         self.consentir = tk.BooleanVar()
+        self.aprender_ia = tk.BooleanVar()
+        self.retorno_captura = None
         self.estilos()
         self.rutinas = [consulta()]
         errores = 0
-        if DATOS.is_dir() and DATOS.resolve() == DATOS:
-            for ruta in sorted(DATOS.glob("*.json"), key=lambda p: p.name):
+        if rutinas.DATOS.is_dir() and rutinas.DATOS.resolve() == rutinas.DATOS:
+            for ruta in sorted(rutinas.DATOS.glob("*.json"), key=lambda p: p.name):
                 try:
                     self.rutinas.append(cargar(ruta))
-                except (ValueError, OSError, KeyError, TypeError, AttributeError, cv.error):
+                except (ValueError, OSError, KeyError, TypeError, AttributeError, cv.error, RecursionError):
                     errores += 1
         self.cabecera()
         self.pie()
@@ -267,19 +183,32 @@ class Panel:
         self.vista = bloque(self.cuerpo, FONDO)
         bar = bloque(self.vista, FONDO)
         bar.pack(fill="x", pady=(0, px(18)))
-        self.lista = ttk.Combobox(bar, state="readonly", font=fuente(17, True), width=30)
+        self.lista = ttk.Combobox(bar, state="readonly", font=fuente(17, True), width=23)
         self.lista.bind("<<ComboboxSelected>>", lambda _: self.elegir(self.lista.current()))
         self.lista.pack(side="left")
-        boton(bar, "Editar", self.editar, tam=13).pack(side="left", padx=px(10))
+        boton(bar, "+ Nueva", lambda: CrearRutina(self), tam=14, padx=12).pack(side="left", padx=px(8))
+        boton(bar, "Rutina ▾", self.editar, tam=14, padx=12).pack(side="left")
+        boton(bar, "{ }  JSON", self.editar_json, tam=14, padx=12).pack(side="left", padx=px(8))
         boton(bar, "●   Grabar clics", lambda: self.iniciar("grabar")).pack(side="right")
         boton(bar, "Probar en práctica", self.practicar).pack(side="right", padx=px(10))
         izq = bloque(self.vista, borde=True)
         izq.pack(side="left", fill="both", expand=True, padx=(0, px(17)))
         cab = bloque(izq)
-        cab.pack(fill="x", padx=px(20), pady=px(14))
+        cab.pack(fill="x", padx=px(14), pady=px(8))
         etiqueta(cab, "Secuencia", 17, LETRA, True).pack(side="left")
         self.cuenta = etiqueta(cab, "", 13, SUAVE)
-        self.cuenta.pack(side="right")
+        self.cuenta.pack(side="left", padx=px(12))
+        boton(cab, "+ Paso", lambda: EditorPaso(self, True), True, 13, 12, 5).pack(side="right")
+        boton(cab, "Por nombres", lambda: CrearRutina(self, True), tam=13, padx=11, pady=5).pack(side="right", padx=px(8))
+        acciones = bloque(izq)
+        acciones.pack(side="bottom", fill="x", padx=px(11), pady=px(8))
+        self.acciones = []
+        for nombre, fn in [("Editar paso", self.editar_paso), ("↑", lambda: self.mover(-1)),
+                           ("↓", lambda: self.mover(1)), ("Duplicar", self.duplicar), ("Quitar", self.quitar)]:
+            b = boton(acciones, nombre, fn, tam=14, padx=12, pady=6)
+            b.pack(side="left", padx=px(3))
+            self.acciones.append(b)
+        bloque(izq, LINEA, height=1).pack(side="bottom", fill="x")
         bloque(izq, LINEA, height=1).pack(fill="x")
         cont = bloque(izq)
         cont.pack(fill="both", expand=True)
@@ -306,6 +235,7 @@ class Panel:
         self.numero.pack(side="right")
         self.preview = tk.Canvas(p, width=px(393), height=px(110), bg=FONDO, highlightthickness=0)
         self.preview.pack()
+        self.preview.bind("<Button-1>", self.punto_preview)
         self.descripcion = etiqueta(p, "", 13, SUAVE, wraplength=px(390), anchor="w", justify="left", height=2)
         self.descripcion.pack(fill="x", padx=px(20), pady=px(9))
         op = bloque(der, borde=True)
@@ -335,29 +265,49 @@ class Panel:
         self.dato.pack_forget()
         if any(p.tipo == "ruc" for p in self.rutina.pasos):
             self.dato.pack(before=self.desde_ui, fill="x", pady=(0, px(4)))
-        self.cuenta.config(text=f"{len(self.rutina.pasos)} pasos")
+        total = len(self.rutina.pasos)
+        self.cuenta.config(text=f"{total} paso" if total == 1 else f"{total} pasos")
         self.rows = []
         for child in self.filas.winfo_children():
             child.destroy()
         for i, paso in enumerate(self.rutina.pasos):
-            fila = bloque(self.filas, height=px(40), cursor="hand2")
+            fila = bloque(self.filas, height=px(34), cursor="hand2")
             fila.pack(fill="x")
             fila.pack_propagate(False)
             bloque(fila, PANEL, width=px(3)).pack(side="left", fill="y")
             etiqueta(fila, f"{i+1:02}", 13, SUAVE, True).pack(side="left", padx=px(16))
-            tipo = {"clic":"Clic", "radio":"Selección", "pausa":"Pausa", "ruc":"Escritura", "guardar":"Confirmar"}[paso.tipo]
-            color = ORO if paso.tipo == "pausa" else AZUL if paso.tipo == "ruc" else SUAVE
+            tipo = TIPOS[paso.tipo]
+            color = ORO if paso.tipo in ("pausa", "aprender", "punto") else AZUL if paso.tipo == "ruc" else SUAVE
             etiqueta(fila, tipo, 13, color).pack(side="right", padx=px(14))
             nombre = paso.nombre if len(paso.nombre) <= 39 else paso.nombre[:36].rstrip() + "…"
             etiqueta(fila, nombre, 14, LETRA, True, anchor="w").pack(side="left", fill="x", expand=True)
             for w in [fila, *fila.winfo_children()]:
                 w.bind("<Button-1>", lambda _, j=i: self.seleccionar(j))
+                w.bind("<Double-Button-1>", lambda _: self.editar_paso())
             self.rows.append(fila)
         self.canvas.yview_moveto(0)
-        self.seleccionar(0)
+        self.iniciar_ui.config(state="normal" if total else "disabled")
+        self.desde_ui.config(state="normal" if total else "disabled")
+        if total:
+            self.seleccionar(0)
+        else:
+            self.indice = -1
+            for b in self.acciones:
+                b.config(state="disabled")
+            self.desde_ui.config(text="Empezar en el paso seleccionado")
+            etiqueta(self.filas, "Añade el primer botón", 18, LETRA, True).pack(pady=(px(78), px(9)))
+            etiqueta(self.filas, "Usa + Paso para capturarlo o escribe una lista.", 14, SUAVE).pack()
+            boton(self.filas, "Añadir por nombres", lambda: CrearRutina(self, True)).pack(pady=px(15))
+            self.numero.config(text="SIN PASOS")
+            self.preview.config(cursor="arrow")
+            objetivo(self.preview, None, vacio="Sin objetivo")
+            self.descripcion.config(text="Aquí verás la imagen y el punto de clic de cada botón.")
 
     def seleccionar(self, i):
         self.indice = i
+        for n, b in enumerate(self.acciones):
+            limite = (n == 1 and not i) or (n == 2 and i == len(self.rows)-1)
+            b.config(state="disabled" if limite else "normal")
         for j, fila in enumerate(self.rows):
             color = SELEC if i == j else PANEL
             fila.config(bg=color)
@@ -365,67 +315,145 @@ class Panel:
                 w.config(bg=MENTA if k == 0 and i == j else color)
         paso = self.rutina.pasos[i]
         self.numero.config(text=f"PASO  {i+1:02}")
-        detalle = None if paso.tipo == "pausa" else (paso.imagen, paso.punto)
-        objetivo(self.preview, detalle)
-        texto = paso.nombre if detalle is None else "El círculo marca el punto de clic dentro del recorte."
+        detalle = (paso.imagen, paso.punto) if paso.imagen is not None else None
+        self.preview.config(cursor="crosshair" if detalle else "hand2")
+        titulo = {"pausa":"Ⅱ   Intervención manual", "aprender":"Enseñar con F8", "espera":"Espera sin clic",
+                  "punto":"Punto fijo en la ventana"}.get(paso.tipo, "")
+        objetivo(self.preview, detalle, vacio=titulo)
+        texto = f"X {paso.punto[0]}   Y {paso.punto[1]}   ·   {paso.espera:g} s   ·   Clic en la imagen para ajustar."
+        if paso.tipo == "pausa":
+            texto = paso.nombre
+        if paso.tipo == "punto":
+            texto = f"Ventana  X {paso.posicion[0]}   Y {paso.posicion[1]}   ·   {paso.espera:g} s   ·   Requiere F8."
+        if paso.tipo == "espera":
+            texto = f"Espera {paso.espera:g} segundos antes de continuar."
+        if paso.tipo == "aprender":
+            texto = "Apunta al botón durante la primera ejecución y pulsa F8. Se guardará al confirmar."
         if paso.tipo == "radio":
             texto = "Si R.U.C. ya está seleccionado, se omite este clic."
         if paso.tipo == "ruc":
             texto = "F8 confirma la escritura de los 13 dígitos. El RUC no se guarda en la rutina."
+        if paso.tipo == "texto":
+            texto = f"F8 confirma el clic y la escritura de «{paso.texto[:60]}»."
         if paso.tipo == "guardar":
             texto = "Revisa el destino. F8 abre el diálogo para que elijas dónde guardar."
         self.descripcion.config(text=texto)
         self.desde_ui.config(text=f"Empezar en el paso {i+1:02} seleccionado")
 
+    def mostrar_fila(self, idx):
+        if self.rows:
+            idx = min(max(0, idx), len(self.rows)-1)
+            self.seleccionar(idx)
+            self.filas.update_idletasks()
+            if self.filas.winfo_height() > self.canvas.winfo_height():
+                self.canvas.yview_moveto(max(0, idx-4) / len(self.rows))
+
+    def punto_preview(self, e):
+        if self.rows:
+            EditorPaso(self, punto=estilo.punto_canvas(self.preview, e.x, e.y))
+
+    def editar_paso(self):
+        if self.rows:
+            EditorPaso(self)
+
+    def editar_json(self):
+        try:
+            EditorJSON(self)
+        except (OSError, ValueError, cv.error) as e:
+            messagebox.showerror("No se pudo abrir el JSON", str(e), parent=self.root)
+
     def editar(self):
         menu = tk.Menu(self.root, tearoff=False, font=fuente(14))
-        menu.add_command(label="Renombrar rutina…", command=lambda: self.cambiar("nombre"))
-        menu.add_command(label="Editar descripción del paso…", command=lambda: self.cambiar("paso"))
-        menu.add_command(label="Insertar pausa después…", command=lambda: self.cambiar("pausa"))
-        menu.add_command(label="Quitar paso seleccionado", command=lambda: self.cambiar("quitar"))
+        menu.add_command(label="Renombrar…", command=lambda: self.renombrar(False))
+        menu.add_command(label="Guardar una copia…", command=lambda: self.renombrar(True))
+        menu.add_command(label="Editar JSON…", command=self.editar_json)
+        if self.rutina.archivo:
+            menu.add_command(label="Recargar desde JSON", command=self.recargar)
+            menu.add_separator()
+            menu.add_command(label="Archivar rutina…", command=self.archivar)
         menu.tk_popup(*self.root.winfo_pointerxy())
 
-    def cambiar(self, opcion):
-        from copy import copy
-        copia = self.rutina.archivo is None
-        rutina = Rutina(self.rutina.nombre + (" · copia" if copia else ""),
-                        [copy(p) for p in self.rutina.pasos], self.rutina.archivo)
-        pos = self.indice
-        if opcion == "quitar":
-            if len(rutina.pasos) == 1:
-                return messagebox.showinfo("Vision Bot", "La rutina requiere al menos un paso.")
-            if not messagebox.askyesno("Editar rutina", f"¿Quitar el paso {pos+1}?"):
-                return
-            rutina.pasos.pop(pos)
-            pos = min(pos, len(rutina.pasos)-1)
+    def nombre_unico(self, nombre):
+        ocupados = {clave(r.nombre) for r in self.rutinas}
+        n, base = 2, nombre[:70]
+        while clave(nombre) in ocupados:
+            nombre = f"{base} ({n})"
+            n += 1
+        return nombre
+
+    def borrador(self):
+        if self.rutina.archivo:
+            return self.rutina.copia()
+        return self.rutina.copia(self.nombre_unico(self.rutina.nombre + " · copia"))
+
+    def registrar(self, r, idx):
+        for n, anterior in enumerate(self.rutinas):
+            if anterior.archivo == r.archivo and r.archivo:
+                self.rutinas[n] = r
+                break
         else:
-            textos = {"nombre": ("Nombre de la rutina", rutina.nombre),
-                      "paso": ("Descripción del paso", rutina.pasos[pos].nombre),
-                      "pausa": ("¿Qué necesitas hacer durante la pausa?", "")}
-            pregunta, inicial = textos[opcion]
-            texto = simpledialog.askstring("Editar rutina", pregunta, initialvalue=inicial, parent=self.root)
-            if not texto or not texto.strip():
-                return
-            if opcion == "nombre":
-                rutina.nombre = texto.strip()[:55]
-            elif opcion == "paso":
-                rutina.pasos[pos].nombre = texto.strip()[:110]
-            else:
-                pos += 1
-                rutina.pasos.insert(pos, Paso(texto.strip()[:110], tipo="pausa"))
+            self.rutinas.append(r)
+            n = len(self.rutinas)-1
+        self.elegir(n)
+        self.mostrar_fila(idx)
+
+    def persistir(self, r, idx):
+        if any(clave(p.nombre) == clave(r.nombre) and (not r.archivo or p.archivo != r.archivo)
+               for p in self.rutinas):
+            raise ValueError("Ya existe ese nombre. Usa otro para distinguir las rutinas.")
+        copia = self.rutina.archivo is None and r.archivo is None and r.nombre.startswith(self.rutina.nombre)
+        r.guardar()
+        self.registrar(r, idx)
+        self.estado("Guardado en datos · Se conserva el ejemplo original." if copia else "Cambios guardados en datos.")
+
+    def guardar_cambio(self, r, idx):
         try:
-            rutina.guardar()
-        except (ValueError, OSError) as e:
-            return messagebox.showerror("No se guardó", str(e))
-        idx = self.lista.current()
-        if copia:
-            self.rutinas.append(rutina)
-            idx = len(self.rutinas)-1
-        else:
-            self.rutinas[idx] = rutina
-        self.elegir(idx)
-        self.seleccionar(pos)
-        self.estado("Guardado en datos." if not copia else "Guardado como copia. Se conserva la rutina de ejemplo.")
+            self.persistir(r, idx)
+        except (ValueError, OSError, cv.error) as e:
+            messagebox.showwarning("No se guardó el cambio", str(e), parent=self.root)
+
+    def renombrar(self, duplicar):
+        r = self.rutina.copia(self.nombre_unico(self.rutina.nombre+" · copia")) if duplicar else self.borrador()
+        nombre = simpledialog.askstring("Rutina", "Nombre de la rutina", initialvalue=r.nombre, parent=self.root)
+        if nombre and nombre.strip():
+            r.nombre = nombre.strip()
+            self.guardar_cambio(r, self.indice)
+
+    def mover(self, direccion):
+        idx = self.indice + direccion
+        if 0 <= idx < len(self.rows):
+            r = self.borrador()
+            r.pasos.insert(idx, r.pasos.pop(self.indice))
+            self.guardar_cambio(r, idx)
+
+    def duplicar(self):
+        r = self.borrador()
+        idx = self.indice + 1
+        r.pasos.insert(idx, replace(r.pasos[self.indice]))
+        self.guardar_cambio(r, idx)
+
+    def quitar(self):
+        if messagebox.askyesno("Editar rutina", f"¿Quitar el paso {self.indice+1}?", parent=self.root):
+            r = self.borrador()
+            r.pasos.pop(self.indice)
+            self.guardar_cambio(r, self.indice)
+
+    def recargar(self):
+        try:
+            self.registrar(cargar(self.rutina.archivo), self.indice)
+            self.estado("JSON recargado.")
+        except (ValueError, OSError, TypeError, cv.error, RecursionError) as e:
+            messagebox.showwarning("JSON inválido", str(e), parent=self.root)
+
+    def archivar(self):
+        if messagebox.askyesno("Archivar", "¿Mover esta rutina a datos/papelera?", parent=self.root):
+            try:
+                self.rutina.archivar()
+            except (ValueError, OSError) as e:
+                return messagebox.showwarning("No se archivó", str(e), parent=self.root)
+            self.rutinas.pop(self.lista.current())
+            self.elegir(0)
+            self.estado("Rutina archivada. Los recortes compartidos se conservan.")
 
     def ia_ui(self):
         self.ia = bloque(self.cuerpo, FONDO)
@@ -448,7 +476,8 @@ class Panel:
         etiqueta(controles, "Máximo de propuestas", 14, LETRA, True).pack(side="left")
         ttk.Combobox(controles, state="readonly", textvariable=self.limite, values=(1, 3, 5, 8),
                      font=fuente(14), width=4).pack(side="right")
-        check(a, "Autorizo enviar la ventana elegida a mi Colab", self.consentir).pack(fill="x", pady=px(14))
+        check(a, "Aprender de mis confirmaciones y guardar los recortes", self.aprender_ia).pack(fill="x", pady=(px(10), px(4)))
+        check(a, "Autorizo enviar la ventana elegida a mi Colab", self.consentir).pack(fill="x", pady=(0, px(10)))
         boton(a, "Elegir ventana y pedir propuesta", self.pedir, True, 15, pady=11).pack(fill="x")
         der = bloque(self.ia, borde=True, width=px(379))
         der.pack(side="right", fill="y")
@@ -464,7 +493,7 @@ class Panel:
         for titulo, nota in [
             ("01   Vincula una ventana", "Actívala y pulsa F8. Evita ventanas con contraseñas o información privada."),
             ("02   Revisa cada propuesta", "F8 autoriza un clic en el punto marcado. F10 cancela y te devuelve el control."),
-            ("03   Sin conexión", "Puedes seguir grabando y ejecutando rutinas con OpenCV en tu PC.")]:
+            ("03   Memoria local", "Repite el objetivo aprendido para usarlo sin enviar imágenes. F7 corrige el punto antes de confirmar.")]:
             etiqueta(b, titulo, 14, LETRA, True).pack(anchor="w")
             etiqueta(b, nota, 13, SUAVE, wraplength=px(315), justify="left").pack(anchor="w", pady=(px(3), px(13)))
 
@@ -485,15 +514,26 @@ class Panel:
 
     def pedir(self):
         meta = self.meta.get("1.0", "end").strip()
+        if not 1 <= len(meta) <= 1200:
+            return self.estado("Escribe un objetivo de hasta 1200 caracteres.", ORO)
+        try:
+            conocida = recordar(meta, self.rutinas)
+        except ValueError as exc:
+            return self.estado(str(exc), ORO)
+        if conocida is not None:
+            self.consentir.set(False)
+            if any(p.tipo != "clic" for p in conocida.pasos):
+                return self.estado("La rutina cambió de acciones. Iníciala desde Rutinas.", ORO)
+            self.iniciar("memoria", rutina=conocida, aprender=self.aprender_ia.get(), hasta=self.limite.get())
+            return
         if not self.servidor or not self.servidor.vision:
             self.conectar()
             return self.estado("Comprueba que el modelo tenga visión y vuelve a iniciar.", ORO)
-        if not 1 <= len(meta) <= 1200:
-            return self.estado("Escribe un objetivo de hasta 1200 caracteres.", ORO)
         if not self.consentir.get():
             return self.estado("Autoriza el envío a Colab para usar el asistente.", ORO)
         self.consentir.set(False)
-        self.iniciar("ia", meta=meta, modelo=self.servidor.modelo, limite=self.limite.get())
+        self.iniciar("ia", meta=meta, modelo=self.servidor.modelo, limite=self.limite.get(),
+                     aprender=self.aprender_ia.get())
 
     def lanzar(self):
         desde = self.indice if self.desde.get() else 0
@@ -501,7 +541,8 @@ class Panel:
         if any(p.tipo == "ruc" for p in self.rutina.pasos[desde:]):
             if not (dato.isascii() and dato.isdigit() and len(dato) == 13):
                 return self.estado("Introduce los 13 dígitos del RUC para iniciar.", ORO)
-        self.iniciar("rutina", rutina=self.rutina, automatico=self.auto.get(), ruc=dato, desde=desde)
+        self.iniciar("rutina", rutina=self.rutina, automatico=self.auto.get(), ruc=dato, desde=desde,
+                     aprender=True)
 
     def practicar(self):
         self.demo = tk.Toplevel(self.root, bg=PANEL)
@@ -558,6 +599,7 @@ class Panel:
 
     def terminar(self, modo, res):
         indice = self.sesion.indice
+        aprendida = self.sesion.aprendida
         self.sesion = None
         self.aviso.win.destroy()
         self.aviso = None
@@ -566,20 +608,29 @@ class Panel:
             self.demo = None
         self.root.deiconify()
         self.root.lift()
+        if modo == "capturar":
+            retorno = self.retorno_captura
+            self.retorno_captura = None
+            retorno(res if isinstance(res, Paso) else None)
+            if isinstance(res, Exception):
+                messagebox.showwarning("Capturar botón", str(res)[:300], parent=self.root)
+            return
+        if aprendida:
+            self.registrar(aprendida, indice if indice is not None else len(aprendida.pasos)-1)
         if isinstance(res, Rutina):
             self.rutinas.append(res)
             self.elegir(len(self.rutinas)-1)
             self.estado("Grabación guardada. Revisa los recortes antes de reproducir.")
         elif isinstance(res, Exception):
             if modo == "rutina" and indice is not None:
-                self.seleccionar(indice)
+                self.mostrar_fila(indice)
                 self.desde.set(True)
             if modo == "ia":
                 self.conectar()
             self.estado("Se detuvo la sesión. Revisa el último paso.", ORO)
             messagebox.showwarning("Vision Bot", str(res)[:450], parent=self.root)
         else:
-            self.estado(str(res))
+            self.estado("Aprendido y guardado en Rutinas." if aprendida else str(res))
             if modo == "ia" and len(str(res)) > 60:
                 messagebox.showinfo("Asistente visual", str(res), parent=self.root)
 
