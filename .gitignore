@@ -1,0 +1,17 @@
+.venv/
+.tmp/
+.ocl/
+__pycache__/
+datos/
+recursos/
+*.log
+.env
+.env.*
+*.py[cod]
+*.pem
+*.key
+*.pfx
+*.pdf
+*.zip
+Thumbs.db
+Desktop.ini

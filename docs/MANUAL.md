@@ -1,0 +1,137 @@
+# Manual de Vision Bot
+
+[Inicio](../README.md) · [Instalación](#instalar) · [Práctica](#practica) · [Grabación](#grabar) · [Consulta por RUC](#ruc) · [Asistente IA](#asistente) · [Problemas frecuentes](#problemas)
+
+**Si el punto marcado no es el que quieres, pulsa F10.** Este atajo detiene la sesión. No revierte los clics que ya se hicieron.
+
+<a id="instalar"></a>
+## 1. Abrir el programa
+
+En el equipo de desarrollo puedes abrir **Iniciar.cmd** directamente si ya tienes las dependencias. En otro equipo sigue estos pasos.
+
+1. Usa Windows 10 u 11 de 64 bits con una sesión de escritorio desbloqueada. Instala Python 3.13 de 64 bits con el lanzador `py` y Tcl/Tk.
+2. Desde la página del repositorio, elige **Code → Download ZIP**. Extrae el ZIP completo a una carpeta con permisos de escritura. Mantén los archivos `.cmd`, los módulos `.py` y la carpeta `plantillas` juntos.
+3. Haz doble clic en **Instalar.cmd**. El programa crea `.venv` dentro de la carpeta e instala las versiones de [requirements.txt](../requirements.txt). Necesitas internet durante este paso.
+4. Haz doble clic en **Iniciar.cmd**. El panel abre la pestaña **Rutinas** en control manual.
+
+La esquina superior derecha muestra el dispositivo OpenCL detectado o el modo CPU. Puedes usar las rutinas en ambos casos. El programa no necesita permisos de administrador ni se inicia solo al encender el equipo.
+
+![Panel con el selector de rutina, la secuencia de pasos y la vista previa](img/rutinas.png)
+
+**Cómo leer el panel.** El selector superior cambia de rutina. Al elegir una fila de **Secuencia**, verás en **Objetivo visual** lo que el programa espera encontrar. El círculo indica el punto dentro del recorte. Si el paso es una pausa, lee la instrucción que aparece en su lugar.
+
+<a id="practica"></a>
+## 2. Probar los clics sin abrir el portal
+
+1. Deja desactivada la casilla **Clics automáticos entre pausas** y pulsa **Probar en práctica**. El campo RUC puede quedar vacío.
+2. Activa la ventana **Zona de práctica**. Si necesitas darle el foco, haz clic en su barra de título.
+3. Pulsa **F8** una vez para vincularla. Espera a que aparezca el círculo sobre **Consultar**.
+4. Comprueba el punto y pulsa **F8** para aprobarlo. Repite con **Imprimir certificado** y **Continuar**. Cada botón aparece en una ubicación distinta.
+5. Al terminar los tres clics, la ventana muestra **Práctica completada** y vuelve al panel. Si quieres ver la secuencia seguida, activa los clics automáticos y repite la práctica.
+
+![Primer botón de la práctica en la ventana de prueba](img/demo.png)
+
+| En este momento | Acción |
+| --- | --- |
+| El panel se oculta y pide una ventana | Activa la ventana correcta y pulsa **F8**. |
+| Aparece una marca sobre un botón | Revisa el punto y pulsa **F8** si lo apruebas. |
+| El aviso indica **Tu turno** | Completa la tarea manualmente. Pulsa **F8** cuando estés listo. |
+| Aparece **Grabando** | Haz clic en los controles. Pulsa **F9** para guardar. |
+| Necesitas detenerte | Pulsa **F10**. Si estás grabando, perderás esa grabación. |
+| Se están ejecutando clics automáticos | Mover el ratón más de 10 píxeles desde la posición vigilada o pulsar un botón físico interrumpe la ejecución. |
+
+En algunos portátiles hay que mantener **Fn** para usar las teclas de función. Las confirmaciones y las pausas caducan tras cinco minutos sin respuesta. Los atajos se liberan al salir de la sesión.
+
+<a id="grabar"></a>
+## 3. Enseñar una rutina propia
+
+### Grabar
+
+Como primer ejercicio puedes usar la Calculadora de Windows en modo estándar. Abre una operación vacía y prepara los botones que quieres pulsar.
+
+1. Vuelve a Vision Bot y pulsa **Grabar clics**. Lee el aviso y acepta.
+2. Activa la Calculadora. Pulsa **F8** y espera a ver **Grabando** antes del primer clic.
+3. Haz clic izquierdo sobre **2**, **+**, **3** y **=**. Espera a que la pantalla responda entre clics. El contador del aviso debe avanzar.
+4. Pulsa **F9** con la Calculadora activa. Aparecerá una nueva grabación con fecha y hora en la lista.
+5. Revisa las cuatro filas. Si el bot omitió un clic por falta de detalle, repite la grabación pulsando sobre el símbolo visible del botón.
+
+Al cambiar de ventana, la grabación se pausa. Puedes volver a la ventana original y pulsar **F8** para reanudar, o guardar los pasos anteriores con **F9**. Al llegar a 100 pasos, el programa guarda la rutina.
+
+Se registran los clics izquierdos y los pequeños recortes que permiten localizarlos. El programa no graba las teclas que escribes, desplazamientos ni arrastres. Si tienes que hacerlo durante una ejecución, inserta una pausa.
+
+### Editar y repetir
+
+- Abre **Editar → Renombrar rutina** y usa un nombre que indique la tarea.
+- Selecciona una fila para cambiar su descripción, quitar el paso o insertar una pausa después. Escribe una instrucción concreta para la pausa, por ejemplo «Selecciona el periodo y pulsa F8». Cambiar la descripción conserva la imagen que se buscará.
+- Editar la rutina de ejemplo crea una copia. Las modificaciones de una rutina grabada se guardan en esa misma rutina.
+- Vuelve al estado inicial de la ventana. En la Calculadora, pulsa **C**. Vuelve al panel, elige tu grabación y pulsa **Iniciar rutina**. Activa la Calculadora, pulsa **F8** y aprueba los clics. Para este ejercicio el resultado esperado es **5**.
+- Para reanudar una parte, prepara la pantalla que corresponde a ese punto, selecciona la fila y activa **Empezar en el paso … seleccionado**. Revísalo después de un error para evitar repetir pasos ya ejecutados.
+
+### Conservar o retirar una grabación
+
+En `datos/` encontrarás un JSON por rutina. El campo `nombre` identifica la grabación y cada campo `png` contiene un recorte. Cierra el panel antes de copiar un JSON a otra instalación o de retirarlo. Abre de nuevo el panel para recargar la lista.
+
+> Evita grabar contraseñas, documentos privados o formularios con datos sensibles. Un recorte puede contener lo que se veía cerca del clic. La carpeta `datos/` está excluida de Git.
+
+<a id="ruc"></a>
+## 4. Consultar una empresa por RUC
+
+Abre manualmente el portal en la pantalla de búsqueda. Deja vacío el campo de identificación y usa el mismo idioma, tema y zoom que las plantillas cuando sea posible. En Vision Bot elige **Consulta por RUC**, escribe los 13 dígitos y pulsa **Iniciar rutina**. Activa el navegador y pulsa **F8**.
+
+| Paso | Qué ocurre | Qué debes revisar |
+| --- | --- | --- |
+| 01 | Busca la opción **R.U.C.** | Si ya está marcada, el bot omite el clic. |
+| 02 | Busca el campo vacío | Confirma el número con **F8** antes de escribirlo. Se comprueban los 13 dígitos, sin validar la identidad de la empresa. |
+| 03 | Pausa para seleccionar la empresa | Elige la coincidencia correcta y completa las verificaciones del sitio. Pulsa **F8** con **Consultar** visible. |
+| 04 a 06 | Busca **Consultar**, **Imprimir certificado** y **Continuar** | Revisa el resultado antes de confirmar cada botón. |
+| 07 | Busca el icono de impresora del visor | Comprueba que corresponde al documento correcto. |
+| 08 | Pausa antes de imprimir | Elige **Save as PDF** o su equivalente y comprueba que no esté elegida una impresora física. Pulsa **F8**. |
+| 09 | Busca **Save** | Pulsa **F8** para abrir el diálogo de guardado. El botón puede verse diferente si el navegador está en otro idioma. |
+| 10 | Pausa en el diálogo de Windows | Escribe el nombre, selecciona la carpeta y guarda tú el PDF. Comprueba el archivo y pulsa **F8** para finalizar. |
+
+Incluso con clics automáticos, los pasos 02 y 09 piden confirmación y las tres pausas siguen activas. Si se abre una ventana independiente, detén la sesión y reanuda en el paso que corresponda vinculando esa ventana. Si ya estás en el diálogo de guardado, termina manualmente.
+
+**Límite de la prueba.** Se verificó el reconocimiento con plantillas y escenas de prueba. Falta validar la secuencia completa en el portal real. El mensaje de fin indica que se recorrieron los pasos. Comprueba por separado que el PDF exista y tenga el contenido esperado.
+
+<a id="asistente"></a>
+## 5. Pedir ayuda al modelo en Colab
+
+Esta pestaña requiere una sesión de Colab con un modelo visual servido mediante llama.cpp y un túnel SSH ya activo. La instalación del bot no crea ese servicio ni incorpora credenciales. Si no tienes el túnel, **Rutinas** y la práctica siguen disponibles.
+
+![Asistente IA con el modelo de visión detectado y el permiso de envío sin marcar](img/ia.png)
+
+1. Abre **Asistente IA**. El panel consulta el servidor. Busca **Visión disponible** y confirma el nombre del modelo. Si acabas de reconectar el túnel, pulsa **Comprobar conexión**.
+2. Escribe una acción concreta, por ejemplo «Haz clic en el botón 7 de la Calculadora». Empieza con **1** en **Máximo de propuestas**. Puedes elegir 1, 3, 5 u 8.
+3. Asegúrate de que la ventana no muestre datos privados. Marca **Autorizo enviar la ventana elegida a mi Colab** y pulsa **Elegir ventana y pedir propuesta**.
+4. Activa la ventana correcta y pulsa **F8**. Comprueba el círculo cuando llegue la respuesta. **F8** autoriza un clic. **F10** cancela. Si el modelo pide una acción manual o indica que terminó, el control vuelve a ti.
+5. Si autorizaste varias propuestas, el programa toma una nueva captura después de cada clic confirmado hasta que el modelo termina, pide intervención o se alcanza el límite.
+
+**Qué viaja al modelo.** El túnel comienza en este equipo y termina en Colab. Por cada propuesta se envían el área cliente completa de la ventana, el objetivo y las descripciones de clics confirmados en esa sesión. En el navegador pueden verse pestañas, direcciones y documentos. Una captura ya enviada no se puede retirar pulsando F10.
+
+### Cambiar de puerto o modelo
+
+Por defecto se usa `http://127.0.0.1:8181/v1`. Si hay un único modelo, el programa descubre su identificador. Para cambiarlo, cierra el panel y ejecuta lo siguiente en PowerShell desde la carpeta del proyecto. Ajusta el puerto y usa un identificador anunciado por tu servidor.
+
+```powershell
+$env:LLM_BASE_URL = "http://127.0.0.1:8181/v1"
+$env:LLM_MODEL = "qwen3.8-27b-q4kp"
+.\Iniciar.cmd
+```
+
+Estos valores solo afectan a esa sesión de PowerShell y a los programas que inicies desde ella. En una terminal nueva se vuelven a usar los valores predeterminados si no hay variables configuradas de forma permanente.
+
+<a id="problemas"></a>
+## 6. Resolver problemas
+
+| Síntoma | Qué hacer |
+| --- | --- |
+| El panel no abre | Ejecuta **Instalar.cmd** y comprueba que `py -3.13 --version` responda. Para ver el error, abre PowerShell en el proyecto y ejecuta `.\.venv\Scripts\python.exe -B app.py`. |
+| F8, F9 o F10 está ocupado | Termina la otra sesión que esté usando ese atajo. Comprueba el modo Fn del teclado. |
+| No encuentra el botón | Comprueba la ventana activa, el idioma, la escala y el zoom. Si cambió el diseño, vuelve a grabar el control. La búsqueda espera unos 12 segundos por paso. |
+| Detecta dos botones parecidos | Deja solo uno visible o graba un punto con texto o un icono distintivo. |
+| Se detuvo al mover el ratón | Prepara la pantalla, selecciona el paso pendiente y reanuda desde esa fila. |
+| La captura queda negra | Prueba una ventana normal, visible y sin elevación. Algunas aplicaciones bloquean la captura. |
+| Colab no responde o está ocupado | Comprueba el runtime y el túnel. Hay un solo turno de inferencia. Puedes cancelar con F10 y volver a usar las rutinas. |
+| El modelo o la pantalla cambió | Comprueba la conexión y solicita una propuesta nueva con la ventana correcta. |
+
+Para revisar el funcionamiento interno o continuar el desarrollo, consulta el [contexto técnico](CONTEXTO.md).
