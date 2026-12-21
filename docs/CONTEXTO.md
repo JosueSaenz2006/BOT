@@ -57,12 +57,12 @@ flowchart TD
 | [app.py](../app.py) y [Vision Bot.pyw](../Vision%20Bot.pyw) | Los accesos comparten un evento con nombre de Windows. Solo el primer proceso crea la interfaz. Los siguientes piden activar la instancia existente y terminan. |
 | [navegacion.py](../navegacion.py) | Alterna páginas dentro de una sola raíz Tk. El selector de PNG, los avisos y las confirmaciones conservan la vista anterior y el borrador activo. |
 | [interfaz.py](../interfaz.py) | Panel, práctica y vista compacta. Durante la automatización se usa la misma ventana, con la marca en el recorte. Al terminar se restaura su tamaño y posición. Tk se actualiza en el hilo principal a través de una cola. |
-| [edicion.py](../edicion.py) y [estilo.py](../estilo.py) | Constructor por nombres y PNG, edición de pasos y JSON, conversión del clic de la vista ampliada a píxeles del recorte. |
-| [motor.py](../motor.py) | Coordina el estado de una sesión, las pausas, la búsqueda, la verificación y las confirmaciones. El trabajador de red solo devuelve una propuesta. |
-| [windows.py](../windows.py) | Usa `PrintWindow` para capturar el área cliente, escucha eventos temporales de ratón, registra atajos globales durante la sesión y ejecuta la entrada autorizada con `SendInput`. |
+| [edicion.py](../edicion.py), [recortes.py](../recortes.py) y [estilo.py](../estilo.py) | Constructor por nombres e imágenes, editor de pasos y JSON, transformador interactivo a PNG ≤ 500 × 500 y ≤ 1 MB (con compresión y cuantización garantizadas) y menús contextuales. |
+| [motor.py](../motor.py) | Coordina el estado de una sesión, las pausas, la búsqueda, la verificación, los clics/doble clic/clic derecho/arrastre/teclas y las confirmaciones. El trabajador de red solo devuelve una propuesta. |
+| [windows.py](../windows.py) | Captura mediante `PrintWindow` con respaldo `BitBlt` y modo de escritorio completo (`Pantalla`) enmascarando el propio panel, seguimiento de diálogos nativos (`#32770`), `WM_DROPFILES` nativo para soltar archivos, atajos globales y entrada segura con `SendInput`. |
 | [vision.py](../vision.py) | Escala de grises, Sobel, búsqueda y comparación de recortes, selección del radio R.U.C. y comprobación de cambios. |
 | [rutinas.py](../rutinas.py) | Tipos de paso, almacenamiento JSON, plantillas de la consulta y demostración. |
-| [asistente.py](../asistente.py) | Descubre el servidor y modelo, codifica la imagen, valida el JSON y procesa el flujo SSE. |
+| [asistente.py](../asistente.py), [autodidacta.py](../autodidacta.py), [agente.py](../agente.py), [skills.py](../skills.py) y [entrenamiento.py](../entrenamiento.py) | Túnel loopback multimodelo a Colab/llama.cpp (`estado_rapido` con caché + JPEG `1184 px`), radar OpenCV acelerado y detector de sugerencia amarilla para RUC, manejo nativo `#32770` (`guardar_dialogo` + `resolver_ruta_guardado`), pausa/reanudación con `F8`/`F10` y finalización global con `F12` (`WH_KEYBOARD_LL`), y registro local de sesiones/capturas/`dataset_sft.jsonl` en `entrenamiento/` (excluido de Git). |
 | [plantillas/](../plantillas/) | Siete controles de la rutina y un estado adicional del selector R.U.C. para pruebas. |
 
 ### Cómo se graba y reproduce
@@ -129,7 +129,7 @@ Las coordenadas son enteros entre 0 y 1000, medidos desde la esquina superior iz
 En Windows con Python 3.13, ejecuta [Instalar.cmd](../Instalar.cmd) y, desde PowerShell en la raíz del proyecto, utiliza el entorno instalado.
 
 ```powershell
-.\.venv\Scripts\python.exe -B -m unittest -v test_bot test_editor test_tiempos
+.\.venv\Scripts\python.exe -B -m unittest -v test_bot test_editor test_tiempos test_mejoras test_agente test_autodidacta test_flujo_critico
 .\.venv\Scripts\python.exe -B prueba_ventana.py
 .\.venv\Scripts\python.exe -B prueba_editor.py
 .\.venv\Scripts\python.exe -B prueba_unica.py

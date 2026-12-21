@@ -5,14 +5,18 @@ from dataclasses import dataclass
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import socket
 import threading
+import time
 
 import cv2 as cv
 
 BASE_URL = os.getenv("LLM_BASE_URL", "http://127.0.0.1:8181/v1").rstrip("/")
+MODELO_PREFERIDO = ""
 SLOT = threading.BoundedSemaphore(1)
+_CACHE_SERVIDOR = (0.0, None)
 ESQUEMA = {
     "type": "object", "additionalProperties": False,
     "required": ["accion", "x", "y", "motivo"],
@@ -45,13 +49,35 @@ class Servidor:
     modelo: str
     contexto: int
     vision: bool
+    modelos: tuple[str, ...] = ()
+    archivo: str = ""
+
+
+def _validar_url(url):
+    limpia = (url or "").strip().rstrip("/")
+    m = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})/v1", limpia)
+    if not m or not 1 <= int(m[1]) <= 65535:
+        raise ValueError("LLM_BASE_URL debe ser http://127.0.0.1:PUERTO/v1.")
+    return limpia, int(m[1])
+
+
+def invalidar_cache():
+    global _CACHE_SERVIDOR
+    _CACHE_SERVIDOR = (0.0, None)
+
+
+def configurar(base_url=None, modelo=None):
+    global BASE_URL, MODELO_PREFERIDO
+    if base_url is not None:
+        BASE_URL, _ = _validar_url(base_url)
+    if modelo is not None:
+        MODELO_PREFERIDO = modelo.strip()
+    invalidar_cache()
 
 
 def puerto():
-    m = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})/v1", BASE_URL)
-    if not m or not 1 <= int(m[1]) <= 65535:
-        raise ValueError("LLM_BASE_URL debe ser http://127.0.0.1:PUERTO/v1.")
-    return int(m[1])
+    _, num = _validar_url(BASE_URL)
+    return num
 
 
 @contextmanager
@@ -105,21 +131,64 @@ def leer(ruta):
         return json.loads(resp.read(2_000_000))
 
 
-def _estado():
+def _estado(preferido=None):
     if leer("/health").get("status") != "ok":
         raise RuntimeError("llama.cpp aún no está listo en Colab.")
-    modelos = [m["id"] for m in leer("/v1/models")["data"] if m.get("id")]
-    modelo = os.getenv("LLM_MODEL") or (modelos[0] if len(modelos) == 1 else "")
-    if modelo not in modelos:
-        raise RuntimeError("Revisa LLM_MODEL. Elige uno de los modelos activos del túnel.")
-    props = leer("/props")
-    return Servidor(modelo, int(props.get("default_generation_settings", {}).get("n_ctx", 0)),
-                    props.get("modalities", {}).get("vision") is True)
+    info_modelos = leer("/v1/models")
+    lista = [m for m in info_modelos.get("data", []) if isinstance(m, dict) and m.get("id")]
+    modelos = tuple(m["id"] for m in lista)
+    if not modelos:
+        raise RuntimeError("El servidor no anunció modelos activos.")
+    env_m = os.getenv("LLM_MODEL", "").strip()
+    if preferido and preferido in modelos:
+        modelo = preferido
+    elif env_m:
+        if env_m not in modelos:
+            raise RuntimeError("Revisa LLM_MODEL. Elige uno de los modelos activos del túnel.")
+        modelo = env_m
+    elif MODELO_PREFERIDO and MODELO_PREFERIDO in modelos:
+        modelo = MODELO_PREFERIDO
+    else:
+        modelo = modelos[0]
+    detalle = next((m for m in lista if m.get("id") == modelo), {})
+    arq = detalle.get("architecture") or {}
+    caps = detalle.get("capabilities") or []
+    meta = detalle.get("meta") or {}
+    vision_models = ("image" in (arq.get("input_modalities") or ())) or ("multimodal" in caps)
+    ctx_models = int(meta.get("n_ctx", 0) or 0)
+    vision_props = False
+    ctx_props = 0
+    archivo = ""
+    try:
+        props = leer("/props")
+        if isinstance(props, dict):
+            vision_props = props.get("modalities", {}).get("vision") is True
+            ctx_props = int(props.get("default_generation_settings", {}).get("n_ctx", 0) or 0)
+            ruta_modelo = props.get("model_path") or ""
+            archivo = Path(ruta_modelo).name if ruta_modelo else ""
+    except (RuntimeError, ValueError, KeyError, TypeError):
+        pass
+    return Servidor(modelo, ctx_props or ctx_models, bool(vision_props or vision_models), modelos, archivo)
 
 
-def estado():
+def estado(preferido=None):
     with turno(lambda: None):
-        return _estado()
+        srv = _estado(preferido=preferido)
+        global _CACHE_SERVIDOR
+        _CACHE_SERVIDOR = (time.monotonic(), srv)
+        return srv
+
+
+def estado_rapido(preferido=None, ttl=45.0):
+    """Reutiliza brevemente el último estado del servidor para acelerar turnos del agente."""
+    global _CACHE_SERVIDOR
+    ts, srv = _CACHE_SERVIDOR
+    if srv is not None and (time.monotonic() - ts) < ttl:
+        if not preferido or preferido == srv.modelo:
+            return srv
+    srv = _estado(preferido=preferido)
+    _CACHE_SERVIDOR = (time.monotonic(), srv)
+    return srv
 
 
 def interpretar(texto, ancho, alto):

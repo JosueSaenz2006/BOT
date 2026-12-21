@@ -1,23 +1,31 @@
 """Panel nativo de Windows. Tk vive en el hilo principal y las sesiones en otro hilo."""
 from dataclasses import replace
+import os
 from queue import Queue, Empty
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 import cv2 as cv
 
-import vision
+import agente
 import asistente
+import autodidacta
+import entrenamiento
+import recortes
+import rutinas
+import skills as sk
+import vision
 import windows as win
 from motor import Sesion, Detenido
-from rutinas import ESCRITURAS, TIPOS, Rutina, Paso, consulta, practica, cargar, recordar, clave
-import rutinas
+from rutinas import (ESCRITURAS, TECLAS, TIPOS, VISUALES, Rutina, Paso,
+                     consulta, practica, cargar, recordar, clave)
 
 import estilo
 from estilo import (FONDO, PANEL, ALTO, LINEA, LETRA, SUAVE, MENTA, TINTA, AZUL, ORO, ROJO, SELEC,
-                    px, fuente, bloque, etiqueta, boton, campo, check, foto, objetivo, insignia)
-from edicion import EditorPaso, EditorJSON, CrearRutina
+                    px, fuente, bloque, etiqueta, boton, campo, check, foto, objetivo, insignia,
+                    menu_contextual, abrir_menu)
+from edicion import EditorPaso, EditorJSON, CrearRutina, TransformadorImagen, EditorSkill
 from navegacion import Navegacion
 
 
@@ -33,7 +41,7 @@ class VistaCompacta:
             root.state("normal")
             root.update_idletasks()
         self.geometria = root.geometry()
-        self.ancho, self.alto = px(585), px(198)
+        self.ancho, self.alto = px(610), px(202)
         root.minsize(self.ancho, self.alto)
         root.title("Vision Bot   ·   Sesión en curso")
         root.attributes("-topmost", True)
@@ -42,8 +50,10 @@ class VistaCompacta:
         cuerpo.pack(fill="both", expand=True, padx=px(8), pady=px(8))
         pie = bloque(cuerpo)
         pie.pack(side="bottom", fill="x", padx=px(14), pady=(0, px(9)))
-        boton(pie, "Detener  ·  F10", panel.cancelar, tam=13, padx=11, pady=5).pack(side="right")
-        self.posicion = etiqueta(pie, "", 13, SUAVE, anchor="w")
+        boton(pie, "⏹ Finalizar · F12", panel.cancelar, tam=12, padx=10, pady=5).pack(side="right")
+        self.btn_pausa = boton(pie, "⏸ Pausar · F10", panel.pausar_reanudar, tam=12, padx=10, pady=5)
+        self.btn_pausa.pack(side="right", padx=(0, px(6)))
+        self.posicion = etiqueta(pie, "", 12, SUAVE, anchor="w")
         self.posicion.pack(side="left", fill="x", expand=True)
         self.img = tk.Canvas(cuerpo, width=px(195), height=px(100), bg=FONDO, highlightthickness=0)
         self.img.pack(side="right", padx=px(14))
@@ -62,8 +72,16 @@ class VistaCompacta:
             win.apartar(self.root, x, y)
             detalle = detalle[:2]
         else:
-            self.posicion.config(text="F9 guarda la grabación" if "Grabando" in titulo
-                                 else "Activa la ventana de destino para usar F8")
+            if "Grabando" in titulo:
+                self.posicion.config(text="F9 guarda la grabación")
+            elif "pausa" in titulo.lower():
+                self.posicion.config(text="F8/F10 Reanudar · F12 Finalizar")
+            else:
+                self.posicion.config(text="F8 Iniciar · F10 Pausar · F12 Finalizar")
+        if hasattr(self, "btn_pausa"):
+            self.btn_pausa.config(
+                text="▶ Reanudar · F8" if "pausa" in titulo.lower() else "⏸ Pausar · F10"
+            )
         if len(titulo) > 36:
             mensaje = mensaje + "  " + titulo[:70]
             titulo = "Revisa la propuesta"
@@ -103,12 +121,27 @@ class Panel(Navegacion):
         self.ruc = tk.StringVar()
         self.auto = tk.BooleanVar()
         self.desde = tk.BooleanVar()
+        self.escritorio = tk.BooleanVar(value=True)
         self.servidor = None
         self.conectando = False
-        self.limite = tk.IntVar(value=1)
+        self.generando_skill = False
+        self.url_colab = tk.StringVar(value=asistente.BASE_URL)
+        self.modelo_colab = tk.StringVar()
+        self.agente_autodidacta = tk.BooleanVar(value=True)
+        self.progreso = sk.cargar_progreso()
+        self.skills = sk.cargar_todos()
+        self.skill_indice = 0
+        self.limite = tk.StringVar(value="Auto progresivo")
+        self.destino_agente = tk.StringVar()
+        self.nombres_agente = tk.StringVar()
+        self.agente_auto = tk.BooleanVar(value=True)
+        self.agente_progresivo = tk.BooleanVar(value=True)
+        self.agente_escritorio = tk.BooleanVar(value=True)
         self.consentir = tk.BooleanVar()
-        self.aprender_ia = tk.BooleanVar()
+        self.aprender_ia = tk.BooleanVar(value=True)
         self.retorno_captura = None
+        self._arrastre_fila = None
+        self._marca_arrastre = None
         self.estilos()
         self.rutinas = [consulta()]
         errores = 0
@@ -125,12 +158,28 @@ class Panel(Navegacion):
         self.cuerpo.pack(fill="both", expand=True, padx=px(29), pady=(px(19), px(21)))
         self.rutinas_ui()
         self.ia_ui()
+        self.skills_ui()
+        self.atajos_movilidad()
+        self.soltar = win.SoltarArchivos(root, lambda rutas: self.eventos.put(("archivos", rutas)))
         self.tab(0)
         self.elegir(0)
+        self.refrescar_skills_ui()
         if errores:
             self.estado(f"No se pudieron cargar {errores} rutinas. Se conservaron los archivos.", ORO)
         threading.Thread(target=self.detectar, daemon=True).start()
-        root.after(45, self.actualizar)
+        self._tick = root.after(45, self.actualizar)
+        root.bind("<Destroy>", self._cancelar_tick, add="+")
+
+    def _cancelar_tick(self, event):
+        if event.widget is self.root and getattr(self, "_tick", None):
+            try:
+                self.root.after_cancel(self._tick)
+            except tk.TclError:
+                pass
+            self._tick = None
+
+    def hwnd_propio(self):
+        return win.raiz(self.root.winfo_id())
 
     def estilos(self):
         style = ttk.Style(self.root)
@@ -153,7 +202,7 @@ class Panel(Navegacion):
         etiqueta(cab, "Vision", 25, LETRA, True).pack(side="left", padx=(px(12), 0))
         etiqueta(cab, " Bot", 25, MENTA, True).pack(side="left")
         self.tabs = []
-        for i, t in enumerate(("Rutinas", "Asistente IA")):
+        for i, t in enumerate(("Rutinas", "Agente IA", "Skills")):
             b = etiqueta(cab, t, 15, SUAVE, True, cursor="hand2")
             b.pack(side="left", padx=(px(42 if i == 0 else 28), 0))
             b.bind("<Button-1>", lambda _, n=i: self.tab(n))
@@ -165,9 +214,9 @@ class Panel(Navegacion):
     def pie(self):
         pie = bloque(self.principal)
         pie.pack(side="bottom", fill="x")
-        etiqueta(pie, "F10   Detener", 13, ROJO, True).pack(side="right", padx=px(25))
-        etiqueta(pie, "F8   Confirmar      F9   Guardar grabación", 13, SUAVE).pack(side="right")
-        self.estado_ui = etiqueta(pie, "●   Listo  ·  Control manual", 13, MENTA, anchor="w")
+        etiqueta(pie, "F12   Finalizar", 13, ROJO, True).pack(side="right", padx=px(25))
+        etiqueta(pie, "F8   Iniciar/Reanudar      F9   Guardar      F10   Pausar", 13, SUAVE).pack(side="right")
+        self.estado_ui = etiqueta(pie, "●   Listo  ·  Arrastra imágenes o haz clic derecho en un paso", 13, MENTA, anchor="w")
         self.estado_ui.pack(fill="x", padx=px(29), pady=px(11))
 
     def detectar(self):
@@ -177,25 +226,32 @@ class Panel(Navegacion):
         self.estado_ui.config(text=texto, fg=color)
 
     def tab(self, n):
-        for i, cont in enumerate((self.vista, self.ia)):
+        vistas = (self.vista, self.ia, self.skills_vista)
+        for i, cont in enumerate(vistas):
             cont.pack_forget()
             self.tabs[i].config(fg=MENTA if i == n else SUAVE)
-        (self.vista, self.ia)[n].pack(fill="both", expand=True)
-        if n == 1 and not self.servidor:
-            self.conectar()
+        vistas[n].pack(fill="both", expand=True)
+        if n == 1:
+            self.actualizar_progreso_ui()
+            if not self.servidor:
+                self.conectar()
+        if n == 2:
+            self.refrescar_skills_ui()
 
     def rutinas_ui(self):
         self.vista = bloque(self.cuerpo, FONDO)
         bar = bloque(self.vista, FONDO)
         bar.pack(fill="x", pady=(0, px(18)))
-        self.lista = ttk.Combobox(bar, state="readonly", font=fuente(17, True), width=23)
+        self.lista = ttk.Combobox(bar, state="readonly", font=fuente(16, True), width=21)
         self.lista.bind("<<ComboboxSelected>>", lambda _: self.elegir(self.lista.current()))
+        self.lista.bind("<Button-3>", self.menu_rutina)
         self.lista.pack(side="left")
-        boton(bar, "+ Nueva", lambda: CrearRutina(self), tam=14, padx=12).pack(side="left", padx=px(8))
-        boton(bar, "Rutina", self.gestionar_rutina, tam=14, padx=12).pack(side="left")
-        boton(bar, "{ }  JSON", self.editar_json, tam=14, padx=12).pack(side="left", padx=px(8))
-        boton(bar, "●   Grabar clics", lambda: self.iniciar("grabar")).pack(side="right")
-        boton(bar, "Probar en práctica", self.practicar).pack(side="right", padx=px(10))
+        boton(bar, "+ Nueva", lambda: CrearRutina(self), tam=13, padx=10).pack(side="left", padx=(px(8), 0))
+        boton(bar, "Rutina", self.gestionar_rutina, tam=13, padx=10).pack(side="left", padx=(px(6), 0))
+        boton(bar, "{ } JSON", self.editar_json, tam=13, padx=10).pack(side="left", padx=(px(6), 0))
+        boton(bar, "✂  500×500", self.abrir_transformador, tam=13, padx=10).pack(side="left", padx=(px(6), 0))
+        boton(bar, "●  Grabar", self.grabar_clics, tam=13, padx=12).pack(side="right")
+        boton(bar, "Práctica", self.practicar, tam=13, padx=12).pack(side="right", padx=(0, px(8)))
         izq = bloque(self.vista, borde=True)
         izq.pack(side="left", fill="both", expand=True, padx=(0, px(17)))
         cab = bloque(izq)
@@ -234,32 +290,103 @@ class Panel(Navegacion):
         p = bloque(der, borde=True)
         p.pack(fill="x")
         top = bloque(p)
-        top.pack(fill="x", padx=px(20), pady=px(13))
+        top.pack(fill="x", padx=px(20), pady=px(12))
         etiqueta(top, "Objetivo visual", 16, LETRA, True).pack(side="left")
         self.numero = etiqueta(top, "", 13, MENTA, True)
         self.numero.pack(side="right")
-        self.preview = tk.Canvas(p, width=px(393), height=px(110), bg=FONDO, highlightthickness=0)
+        self.preview = tk.Canvas(p, width=px(393), height=px(106), bg=FONDO, highlightthickness=0)
         self.preview.pack()
         self.preview.bind("<Button-1>", self.punto_preview)
+        self.preview.bind("<Button-3>", self.menu_preview)
         self.descripcion = etiqueta(p, "", 13, SUAVE, wraplength=px(390), anchor="w", justify="left", height=2)
-        self.descripcion.pack(fill="x", padx=px(20), pady=px(9))
+        self.descripcion.pack(fill="x", padx=px(20), pady=px(8))
         op = bloque(der, borde=True)
-        op.pack(fill="both", expand=True, pady=(px(14), 0))
+        op.pack(fill="both", expand=True, pady=(px(12), 0))
         dentro = bloque(op)
-        dentro.pack(fill="both", expand=True, padx=px(20), pady=px(15))
+        dentro.pack(fill="both", expand=True, padx=px(20), pady=px(14))
         self.iniciar_ui = boton(dentro, "▶    Iniciar rutina", self.lanzar, True, 16, pady=10)
         self.iniciar_ui.pack(side="bottom", fill="x")
         self.dato = bloque(dentro)
         etiqueta(self.dato, "RUC de la empresa", 14, LETRA, True).pack(side="left")
         campo(self.dato, self.ruc, width=17).pack(side="right")
         self.desde_ui = check(dentro, "Empezar en el paso seleccionado", self.desde)
-        self.desde_ui.pack(fill="x", pady=(px(8), px(6)))
-        check(dentro, "Clics automáticos entre pausas", self.auto).pack(fill="x")
-        etiqueta(dentro, "Si lo dejas desactivado, F8 confirma cada clic.", 13, SUAVE).pack(anchor="w", pady=px(6))
+        self.desde_ui.pack(fill="x", pady=(px(6), px(4)))
+        check(dentro, "Clics automáticos entre pausas", self.auto).pack(fill="x", pady=(0, px(4)))
+        check(dentro, "Toda la pantalla (diálogos y fuera del navegador)", self.escritorio).pack(fill="x")
+        etiqueta(dentro, "Clic derecho en un paso para editar o mover · Arrastra filas para reordenar.",
+                 12, SUAVE, wraplength=px(390), justify="left").pack(anchor="w", pady=(px(6), 0))
+
+    def atajos_movilidad(self):
+        self.root.bind("<Up>", lambda e: self._nav_tecla(e, -1))
+        self.root.bind("<Down>", lambda e: self._nav_tecla(e, 1))
+        self.root.bind("<Alt-Up>", lambda e: self._mover_tecla(e, -1))
+        self.root.bind("<Alt-Down>", lambda e: self._mover_tecla(e, 1))
+        self.root.bind("<Control-Up>", lambda e: self._mover_tecla(e, -1))
+        self.root.bind("<Control-Down>", lambda e: self._mover_tecla(e, 1))
+        self.root.bind("<F2>", self._editar_tecla)
+        self.root.bind("<Delete>", self._quitar_tecla)
+        self.root.bind("<Control-d>", self._duplicar_tecla)
+        self.root.bind("<Control-D>", self._duplicar_tecla)
+
+    def _en_lista_principal(self):
+        if self.sesion or len(self.vistas) != 1 or not self.vista.winfo_ismapped() or not self.rows:
+            return False
+        foco = self.root.focus_get()
+        return not isinstance(foco, (tk.Entry, tk.Text, ttk.Combobox))
+
+    def _nav_tecla(self, _, delta):
+        if self._en_lista_principal():
+            self.mostrar_fila(self.indice + delta)
+            return "break"
+
+    def _mover_tecla(self, _, delta):
+        if self._en_lista_principal():
+            self.mover(delta)
+            return "break"
+
+    def _editar_tecla(self, _):
+        if self._en_lista_principal():
+            self.editar_paso()
+            return "break"
+
+    def _quitar_tecla(self, _):
+        if self._en_lista_principal():
+            self.quitar()
+            return "break"
+
+    def _duplicar_tecla(self, _):
+        if self._en_lista_principal():
+            self.duplicar()
+            return "break"
 
     def rueda(self, e):
-        if self.vista.winfo_ismapped() and self.filas.winfo_height() > self.canvas.winfo_height():
+        if len(self.vistas) == 1 and self.vista.winfo_ismapped() and self.filas.winfo_height() > self.canvas.winfo_height():
             self.canvas.yview_scroll(-int(e.delta/120), "units")
+
+    def abrir_transformador(self, inicial=None):
+        TransformadorImagen(self, inicial=inicial)
+
+    def transformar_paso(self, idx=None):
+        if not self.rows:
+            return
+        i = self.indice if idx is None else idx
+        self.seleccionar(i)
+        paso = self.rutina.pasos[i]
+        inicial = paso if paso.imagen is not None else None
+        modo = recortes.LIBRE if inicial is not None else recortes.CUADRADO
+
+        def aplicar(nuevo):
+            if vision.sin_detalle(nuevo.imagen):
+                return self.informar("Recorte sin detalle", "El botón necesita texto o un icono distinguible.")
+            r = self.borrador()
+            actual = r.pasos[i]
+            actual.imagen = nuevo.imagen
+            actual.punto = nuevo.punto
+            if actual.tipo not in VISUALES:
+                actual.tipo = "clic"
+            self.guardar_cambio(r, i)
+
+        TransformadorImagen(self, inicial=inicial, recibir=aplicar, modo=modo)
 
     def elegir(self, idx):
         self.lista.configure(values=[r.nombre for r in self.rutinas])
@@ -273,8 +400,10 @@ class Panel(Navegacion):
         total = len(self.rutina.pasos)
         self.cuenta.config(text=f"{total} paso" if total == 1 else f"{total} pasos")
         self.rows = []
+        self._arrastre_fila = None
         for child in self.filas.winfo_children():
             child.destroy()
+        self._marca_arrastre = tk.Frame(self.filas, bg=MENTA, height=2)
         for i, paso in enumerate(self.rutina.pasos):
             fila = bloque(self.filas, height=px(34), cursor="hand2")
             fila.pack(fill="x")
@@ -282,13 +411,23 @@ class Panel(Navegacion):
             bloque(fila, PANEL, width=px(3)).pack(side="left", fill="y")
             etiqueta(fila, f"{i+1:02}", 13, SUAVE, True).pack(side="left", padx=px(16))
             tipo = TIPOS[paso.tipo]
-            color = ORO if paso.tipo in ("pausa", "aprender", "punto") else AZUL if paso.tipo == "ruc" else SUAVE
+            if paso.tipo in ("pausa", "aprender", "punto"):
+                color = ORO
+            elif paso.tipo in ("ruc", "arrastrar", "tecla"):
+                color = AZUL
+            elif paso.tipo in ("doble_clic", "clic_derecho"):
+                color = MENTA
+            else:
+                color = SUAVE
             etiqueta(fila, tipo, 13, color).pack(side="right", padx=px(14))
-            nombre = paso.nombre if len(paso.nombre) <= 39 else paso.nombre[:36].rstrip() + "…"
+            nombre = paso.nombre if len(paso.nombre) <= 38 else paso.nombre[:35].rstrip() + "…"
             etiqueta(fila, nombre, 14, LETRA, True, anchor="w").pack(side="left", fill="x", expand=True)
             for w in [fila, *fila.winfo_children()]:
-                w.bind("<Button-1>", lambda _, j=i: self.seleccionar(j))
+                w.bind("<ButtonPress-1>", lambda e, j=i: self._iniciar_arrastre_fila(e, j))
+                w.bind("<B1-Motion>", self._mover_arrastre_fila)
+                w.bind("<ButtonRelease-1>", self._soltar_arrastre_fila)
                 w.bind("<Double-Button-1>", lambda _: self.editar_paso())
+                w.bind("<Button-3>", lambda e, j=i: self.menu_paso(e, j))
             self.rows.append(fila)
         self.canvas.yview_moveto(0)
         self.iniciar_ui.config(state="normal" if total else "disabled")
@@ -300,13 +439,49 @@ class Panel(Navegacion):
             for b in self.acciones:
                 b.config(state="disabled")
             self.desde_ui.config(text="Empezar en el paso seleccionado")
-            etiqueta(self.filas, "Añade el primer botón", 18, LETRA, True).pack(pady=(px(78), px(9)))
-            etiqueta(self.filas, "Usa + Paso para capturarlo o escribe una lista.", 14, SUAVE).pack()
+            etiqueta(self.filas, "Añade el primer botón", 18, LETRA, True).pack(pady=(px(72), px(9)))
+            etiqueta(self.filas, "Usa + Paso, escribe una lista o arrastra una imagen aquí.", 14, SUAVE).pack()
             boton(self.filas, "Añadir por nombres", lambda: CrearRutina(self, True)).pack(pady=px(15))
             self.numero.config(text="SIN PASOS")
             self.preview.config(cursor="arrow")
             objetivo(self.preview, None, vacio="Sin objetivo")
             self.descripcion.config(text="Aquí verás la imagen y el punto de clic de cada botón.")
+
+    def _iniciar_arrastre_fila(self, event, idx):
+        self.seleccionar(idx)
+        self._arrastre_fila = {"origen": idx, "y0": event.y_root, "activo": False, "destino": idx}
+
+    def _mover_arrastre_fila(self, event):
+        st = self._arrastre_fila
+        if not st or len(self.rows) < 2:
+            return
+        if not st["activo"] and abs(event.y_root - st["y0"]) > px(6):
+            st["activo"] = True
+            self.canvas.config(cursor="fleur")
+        if not st["activo"]:
+            return
+        destino = len(self.rows) - 1
+        y_rel = event.y_root - self.filas.winfo_rooty()
+        for j, fila in enumerate(self.rows):
+            centro = fila.winfo_y() + fila.winfo_height() // 2
+            if y_rel < centro:
+                destino = j
+                break
+        st["destino"] = destino
+        if self._marca_arrastre is not None:
+            fila_ref = self.rows[destino]
+            y_linea = fila_ref.winfo_y() if destino <= st["origen"] else fila_ref.winfo_y() + fila_ref.winfo_height() - 2
+            self._marca_arrastre.place(x=0, y=max(0, y_linea), relwidth=1, height=2)
+            self._marca_arrastre.lift()
+
+    def _soltar_arrastre_fila(self, _):
+        st = self._arrastre_fila
+        self._arrastre_fila = None
+        self.canvas.config(cursor="")
+        if self._marca_arrastre is not None:
+            self._marca_arrastre.place_forget()
+        if st and st["activo"] and st["destino"] != st["origen"]:
+            self.mover_a(st["destino"])
 
     def seleccionar(self, i):
         self.indice = i
@@ -322,29 +497,136 @@ class Panel(Navegacion):
         self.numero.config(text=f"PASO  {i+1:02}")
         detalle = (paso.imagen, paso.punto) if paso.imagen is not None else None
         self.preview.config(cursor="crosshair" if detalle else "hand2")
-        titulo = {"pausa":"Ⅱ   Intervención manual", "aprender":"Enseñar con F8", "espera":"Espera sin clic",
-                  "punto":"Punto fijo en la ventana"}.get(paso.tipo, "")
+        titulo = {"pausa": "Ⅱ   Intervención manual", "aprender": "Enseñar con F8",
+                  "espera": "Espera sin clic", "punto": "Punto fijo",
+                  "tecla": f"⌨   {TECLAS.get(paso.tecla, paso.tecla)}"}.get(paso.tipo, "")
         objetivo(self.preview, detalle, vacio=titulo)
         demora = "1–2,5 s al azar" if paso.espera_aleatoria else f"{paso.espera:g} s fijos"
-        texto = f"X {paso.punto[0]}   Y {paso.punto[1]}   ·   {demora}   ·   Clic en la imagen para ajustar."
-        if paso.tipo == "pausa":
+        texto = f"X {paso.punto[0]}   Y {paso.punto[1]}   ·   {demora}   ·   Clic en imagen para ajustar."
+        if paso.tipo == "doble_clic":
+            texto = f"Doble clic · X {paso.punto[0]}  Y {paso.punto[1]}   ·   {demora}."
+        elif paso.tipo == "clic_derecho":
+            texto = f"Clic derecho · X {paso.punto[0]}  Y {paso.punto[1]}   ·   {demora}."
+        elif paso.tipo == "arrastrar":
+            d = paso.destino or (0, 0)
+            texto = f"Arrastrar desde X {paso.punto[0]}, Y {paso.punto[1]} → soltar en X {d[0]}, Y {d[1]}."
+        elif paso.tipo == "tecla":
+            texto = f"Enviar {TECLAS.get(paso.tecla, paso.tecla)}   ·   {demora}."
+        elif paso.tipo == "pausa":
             texto = paso.nombre
-        if paso.tipo == "punto":
-            texto = f"Ventana  X {paso.posicion[0]}   Y {paso.posicion[1]}   ·   {demora}   ·   Requiere F8."
-        if paso.tipo == "espera":
+        elif paso.tipo == "punto":
+            texto = f"Posición  X {paso.posicion[0]}   Y {paso.posicion[1]}   ·   {demora}   ·   Requiere F8."
+        elif paso.tipo == "espera":
             texto = f"Espera {paso.espera:g} segundos antes de continuar."
-        if paso.tipo == "aprender":
+        elif paso.tipo == "aprender":
             texto = "Apunta al botón durante la primera ejecución y pulsa F8. Se guardará al confirmar."
-        if paso.tipo == "radio":
+        elif paso.tipo == "radio":
             texto = "Si R.U.C. ya está seleccionado, se omite este clic."
-        if paso.tipo == "ruc":
+        elif paso.tipo == "ruc":
             texto = f"{ESCRITURAS[paso.escritura]}   ·   {demora}\nF8 confirma el RUC. No se guarda en la rutina."
-        if paso.tipo == "texto":
+        elif paso.tipo == "texto":
             texto = f"{ESCRITURAS[paso.escritura]}   ·   {demora}\nF8 confirma la escritura de «{paso.texto[:33]}»."
-        if paso.tipo == "guardar":
-            texto = "Revisa el destino. F8 abre el diálogo para que elijas dónde guardar."
+        elif paso.tipo == "guardar":
+            texto = "Revisa el destino. F8 abre el diálogo para guardar el archivo."
         self.descripcion.config(text=texto)
         self.desde_ui.config(text=f"Empezar en el paso {i+1:02} seleccionado")
+
+    def menu_paso(self, event, idx):
+        self.seleccionar(idx)
+        ultimo = len(self.rows) - 1
+        m = menu_contextual(self.root)
+        m.add_command(label="Editar paso", command=self.editar_paso)
+        m.add_command(label="✂  Recortar / transformar imagen…", command=lambda: self.transformar_paso(idx))
+        m.add_command(label="Renombrar paso…", command=lambda: self.renombrar_paso(idx))
+        m.add_separator()
+        m.add_command(label="Añadir paso después", command=lambda: EditorPaso(self, True))
+        m.add_command(label="Duplicar paso", command=self.duplicar)
+        m.add_separator()
+        m.add_command(label="Subir  (↑)", command=lambda: self.mover(-1),
+                      state="disabled" if idx == 0 else "normal")
+        m.add_command(label="Bajar  (↓)", command=lambda: self.mover(1),
+                      state="disabled" if idx == ultimo else "normal")
+        m.add_command(label="Mover al inicio", command=lambda: self.mover_a(0),
+                      state="disabled" if idx == 0 else "normal")
+        m.add_command(label="Mover al final", command=lambda: self.mover_a(ultimo),
+                      state="disabled" if idx == ultimo else "normal")
+        m.add_separator()
+        m.add_command(label="▶  Iniciar desde este paso", command=self.iniciar_desde_aqui)
+        m.add_command(label="Quitar paso", command=self.quitar)
+        abrir_menu(m, event.x_root, event.y_root)
+
+    def menu_preview(self, event):
+        if not self.rows:
+            return
+        paso = self.rutina.pasos[self.indice]
+        m = menu_contextual(self.root)
+        m.add_command(label="Editar paso", command=self.editar_paso)
+        m.add_command(label="✂  Recortar / transformar imagen…", command=self.transformar_paso)
+        if paso.imagen is not None:
+            m.add_separator()
+            m.add_command(label="Centrar punto de clic", command=self.centrar_paso_actual)
+            m.add_command(label="Guardar imagen PNG como…", command=self.exportar_paso_actual)
+        abrir_menu(m, event.x_root, event.y_root)
+
+    def menu_rutina(self, event):
+        m = menu_contextual(self.root)
+        m.add_command(label="Renombrar rutina", command=lambda: self.renombrar(False))
+        m.add_command(label="Guardar una copia", command=lambda: self.renombrar(True))
+        m.add_command(label="Editar JSON", command=self.editar_json)
+        if self.rutina.archivo:
+            m.add_separator()
+            m.add_command(label="Recargar desde JSON", command=self.recargar)
+            m.add_command(label="Archivar rutina", command=self.archivar)
+        abrir_menu(m, event.x_root, event.y_root)
+
+    def renombrar_paso(self, idx=None):
+        if not self.rows:
+            return
+        i = self.indice if idx is None else idx
+        actual = self.rutina.pasos[i]
+
+        def guardar(nuevo_nombre):
+            r = self.borrador()
+            r.pasos[i].nombre = nuevo_nombre
+            self.guardar_cambio(r, i)
+
+        self.informar("Renombrar paso", "Escribe el nuevo nombre o instrucción para este paso.",
+                      guardar, "Guardar", inicial=actual.nombre)
+
+    def centrar_paso_actual(self):
+        if not self.rows:
+            return
+        paso = self.rutina.pasos[self.indice]
+        if paso.imagen is None:
+            return
+        h, w = paso.imagen.shape[:2]
+        r = self.borrador()
+        r.pasos[self.indice].punto = (w // 2, h // 2)
+        self.guardar_cambio(r, self.indice)
+
+    def exportar_paso_actual(self):
+        if not self.rows:
+            return
+        paso = self.rutina.pasos[self.indice]
+        if paso.imagen is None:
+            return
+        ruta = filedialog.asksaveasfilename(
+            title="Guardar imagen PNG (≤ 500×500 · ≤ 1 MB)",
+            defaultextension=".png",
+            initialfile=recortes.limpiar_nombre(paso.nombre) + ".png",
+            filetypes=[("Imagen PNG", "*.png")],
+        )
+        if not ruta:
+            return
+        try:
+            guardado, peso = recortes.guardar_en(paso, ruta)
+            self.estado(f"Guardado: {guardado.name} ({recortes.formato_peso(peso)}).")
+        except (ValueError, OSError, cv.error) as exc:
+            self.informar("No se pudo guardar", str(exc))
+
+    def iniciar_desde_aqui(self):
+        self.desde.set(True)
+        self.lanzar()
 
     def mostrar_fila(self, idx):
         if self.rows:
@@ -417,11 +699,13 @@ class Panel(Navegacion):
                       "Elige un nombre para la rutina.", guardar, "Guardar", inicial=r.nombre)
 
     def mover(self, direccion):
-        idx = self.indice + direccion
-        if 0 <= idx < len(self.rows):
+        self.mover_a(self.indice + direccion)
+
+    def mover_a(self, destino):
+        if 0 <= destino < len(self.rows) and destino != self.indice:
             r = self.borrador()
-            r.pasos.insert(idx, r.pasos.pop(self.indice))
-            self.guardar_cambio(r, idx)
+            r.pasos.insert(destino, r.pasos.pop(self.indice))
+            self.guardar_cambio(r, destino)
 
     def duplicar(self):
         r = self.borrador()
@@ -456,58 +740,400 @@ class Panel(Navegacion):
 
         self.informar("Archivar rutina", "¿Mover esta rutina a datos/papelera?", confirmar, "Archivar")
 
+    def recibir_archivos(self, rutas):
+        if self.sesion or not rutas:
+            return
+        ctrl = self.vista_actual()
+        if ctrl is not None and hasattr(ctrl, "recibir_archivos"):
+            ctrl.recibir_archivos(rutas)
+            return
+        imagenes = [p for p in rutas if recortes.es_imagen_soportada(p)]
+        if not imagenes:
+            return self.estado("Arrastra imágenes PNG, JPG, WebP o BMP para recortarlas a 500×500.", ORO)
+        self.abrir_transformador(imagenes[0])
+
     def ia_ui(self):
         self.ia = bloque(self.cuerpo, FONDO)
         bar = bloque(self.ia, FONDO)
-        bar.pack(fill="x", pady=(0, px(20)))
-        etiqueta(bar, "Asistente visual", 23, LETRA, True).pack(side="left")
-        boton(bar, "Comprobar conexión", self.conectar).pack(side="right")
+        bar.pack(fill="x", pady=(0, px(8)))
+        etiqueta(bar, "Agente autónomo con Skills", 21, LETRA, True).pack(side="left")
+        boton(bar, "Comprobar conexión", self.conectar, tam=12, padx=11, pady=5).pack(side="right")
+        boton(bar, "📂 Entrenamiento", self.abrir_entrenamiento, tam=12, padx=10, pady=5).pack(side="right", padx=(0, px(8)))
+        boton(bar, "Skills", lambda: self.tab(2), tam=12, padx=11, pady=5).pack(side="right", padx=(0, px(8)))
         panel = bloque(self.ia, borde=True)
-        panel.pack(side="left", fill="both", expand=True, padx=(0, px(18)))
+        panel.pack(side="left", fill="both", expand=True, padx=(0, px(16)))
         a = bloque(panel)
-        a.pack(fill="both", expand=True, padx=px(25), pady=px(22))
-        etiqueta(a, "¿Qué quieres hacer en la ventana?", 18, LETRA, True).pack(anchor="w")
-        etiqueta(a, "Ejemplo   ·   Haz clic en el botón Consultar.", 14, SUAVE).pack(anchor="w", pady=px(8))
-        self.meta = tk.Text(a, width=36, height=4, bg=FONDO, fg=LETRA, padx=px(14), pady=px(12),
-                            wrap="word", insertbackground=MENTA, font=fuente(16), relief="flat",
+        a.pack(fill="both", expand=True, padx=px(20), pady=px(10))
+        etiqueta(a, "¿Qué quieres que haga el agente?", 16, LETRA, True).pack(anchor="w")
+        etiqueta(a, "Ej.: Saca el certificado del RUC 0190… y guárdalo en C:\\Certificados\\empresa.pdf",
+                 12, SUAVE).pack(anchor="w", pady=(px(2), px(4)))
+        self.meta = tk.Text(a, width=36, height=2, bg=FONDO, fg=LETRA, padx=px(12), pady=px(6),
+                            wrap="word", insertbackground=MENTA, font=fuente(14), relief="flat",
                             highlightthickness=1, highlightbackground=LINEA, highlightcolor=MENTA)
-        self.meta.pack(fill="both", expand=True, pady=(0, px(16)))
+        self.meta.pack(fill="both", expand=True, pady=(0, px(6)))
+
+        fila_dest = bloque(a)
+        fila_dest.pack(fill="x", pady=(0, px(4)))
+        etiqueta(fila_dest, "Guardar en", 13, LETRA, True).pack(side="left", padx=(0, px(8)))
+        campo(fila_dest, self.destino_agente).pack(side="left", fill="x", expand=True, padx=(0, px(8)))
+        boton(fila_dest, "Carpeta…", self.elegir_destino_agente, tam=12, padx=10, pady=4).pack(side="right")
+
+        fila_nom = bloque(a)
+        fila_nom.pack(fill="x", pady=(0, px(4)))
+        etiqueta(fila_nom, "Archivos (opcional)", 12, SUAVE, True).pack(side="left", padx=(0, px(8)))
+        campo(fila_nom, self.nombres_agente).pack(side="left", fill="x", expand=True)
+
         controles = bloque(a)
-        controles.pack(fill="x")
-        etiqueta(controles, "Máximo de propuestas", 14, LETRA, True).pack(side="left")
-        ttk.Combobox(controles, state="readonly", textvariable=self.limite, values=(1, 3, 5, 8),
-                     font=fuente(14), width=4).pack(side="right")
-        check(a, "Aprender de mis confirmaciones y guardar los recortes", self.aprender_ia).pack(fill="x", pady=(px(10), px(4)))
-        check(a, "Autorizo enviar la ventana elegida a mi Colab", self.consentir).pack(fill="x", pady=(0, px(10)))
-        boton(a, "Elegir ventana y pedir propuesta", self.pedir, True, 15, pady=11).pack(fill="x")
-        der = bloque(self.ia, borde=True, width=px(379))
+        controles.pack(fill="x", pady=(0, px(3)))
+        etiqueta(controles, "Pasos máximos", 13, LETRA, True).pack(side="left")
+        ttk.Combobox(controles, state="readonly", textvariable=self.limite,
+                     values=("Auto progresivo", "20", "30", "40", "50", "80", "100"),
+                     font=fuente(12), width=15).pack(side="right")
+
+        check(a, "Aumentar límite automáticamente (+10 pasos al avanzar y sube con el tiempo)",
+              self.agente_progresivo).pack(fill="x", pady=0)
+        check(a, "Modo autodidacta OpenCV + Colab (analiza flujos, imágenes y pantalla sin atajos)",
+              self.agente_autodidacta).pack(fill="x", pady=0)
+        check(a, "Ejecución automática (F8 inicia · F10 pausa · F12 finaliza)",
+              self.agente_auto).pack(fill="x", pady=0)
+        check(a, "Toda la pantalla (navegador, Guardar como, Explorador y otras apps)",
+              self.agente_escritorio).pack(fill="x", pady=0)
+        check(a, "Aprender pasos como rutina reutilizable sin tokens",
+              self.aprender_ia).pack(fill="x", pady=0)
+        check(a, "Autorizo enviar capturas de pantalla a mi Colab",
+              self.consentir).pack(fill="x", pady=(0, px(5)))
+        boton(a, "▶   Iniciar agente", self.pedir, True, 15, pady=6).pack(fill="x")
+
+        der = bloque(self.ia, borde=True, width=px(365))
         der.pack(side="right", fill="y")
         der.pack_propagate(False)
         b = bloque(der)
-        b.pack(fill="both", expand=True, padx=px(23), pady=px(22))
-        etiqueta(b, "Conexión a Colab", 18, LETRA, True).pack(anchor="w")
-        self.conexion_ui = etiqueta(b, "Sin comprobar", 15, SUAVE, True)
-        self.conexion_ui.pack(anchor="w", pady=(px(14), px(5)))
-        self.info_ia = etiqueta(b, "Comprueba el túnel antes de iniciar.", 14, SUAVE, wraplength=px(320), justify="left")
+        b.pack(fill="both", expand=True, padx=px(20), pady=px(14))
+        etiqueta(b, "Conexión a Colab", 16, LETRA, True).pack(anchor="w")
+        self.conexion_ui = etiqueta(b, "Sin comprobar", 14, SUAVE, True)
+        self.conexion_ui.pack(anchor="w", pady=(px(5), px(3)))
+        self.info_ia = etiqueta(b, "Comprueba el túnel antes de iniciar. Los skills locales funcionan incluso sin Colab.",
+                                12, SUAVE, wraplength=px(315), justify="left")
         self.info_ia.pack(anchor="w")
-        bloque(b, LINEA, height=1).pack(fill="x", pady=px(20))
-        for titulo, nota in [
-            ("01   Vincula una ventana", "Actívala y pulsa F8. Evita ventanas con contraseñas o información privada."),
-            ("02   Revisa cada propuesta", "F8 autoriza un clic en el punto marcado. F10 cancela y te devuelve el control."),
-            ("03   Memoria local", "Repite el objetivo aprendido para usarlo sin enviar imágenes. F7 corrige el punto antes de confirmar.")]:
-            etiqueta(b, titulo, 14, LETRA, True).pack(anchor="w")
-            etiqueta(b, nota, 13, SUAVE, wraplength=px(315), justify="left").pack(anchor="w", pady=(px(3), px(13)))
+
+        fila_url = bloque(b)
+        fila_url.pack(fill="x", pady=(px(8), px(4)))
+        etiqueta(fila_url, "URL", 12, SUAVE, True).pack(side="left", padx=(0, px(6)))
+        campo(fila_url, self.url_colab).pack(side="left", fill="x", expand=True)
+
+        fila_mod = bloque(b)
+        fila_mod.pack(fill="x", pady=(0, px(4)))
+        etiqueta(fila_mod, "Modelo", 12, SUAVE, True).pack(side="left", padx=(0, px(6)))
+        self.combo_modelo = ttk.Combobox(fila_mod, textvariable=self.modelo_colab, state="readonly",
+                                         font=fuente(12), values=())
+        self.combo_modelo.pack(side="left", fill="x", expand=True)
+        self.combo_modelo.bind("<<ComboboxSelected>>", self.cambiar_modelo_colab)
+
+        bloque(b, LINEA, height=1).pack(fill="x", pady=px(8))
+
+        etiqueta(b, "Progresión automática", 14, LETRA, True).pack(anchor="w")
+        self.progreso_ui = etiqueta(b, "", 12, MENTA, True, wraplength=px(315), justify="left")
+        self.progreso_ui.pack(anchor="w", pady=(px(4), px(2)))
+        etiqueta(b, "Escala automáticamente (20 → 30 → 40 → 50 → … → 120) conforme completa tareas.",
+                 12, SUAVE, wraplength=px(315), justify="left").pack(anchor="w")
+        bloque(b, LINEA, height=1).pack(fill="x", pady=px(8))
+
+        etiqueta(b, "Skills activos", 14, LETRA, True).pack(anchor="w", pady=(0, px(4)))
+        self.skills_resumen_ui = etiqueta(b, "", 12, SUAVE, wraplength=px(315), justify="left")
+        self.skills_resumen_ui.pack(anchor="w")
+        self.actualizar_progreso_ui()
+
+    def cambiar_modelo_colab(self, *_):
+        elegido = self.modelo_colab.get().strip()
+        if elegido:
+            asistente.configurar(modelo=elegido)
+            self.conectar()
+
+    def elegir_destino_agente(self):
+        carpeta = filedialog.askdirectory(title="Elegir carpeta destino (ej. C:\\...)")
+        if carpeta:
+            self.destino_agente.set(sk.normalizar_ruta_windows(carpeta))
+
+    def abrir_entrenamiento(self):
+        info = entrenamiento.resumen_entrenamiento()
+        try:
+            os.startfile(info["carpeta"])
+        except OSError as exc:
+            return self.informar("Carpeta entrenamiento", str(exc))
+        self.estado(
+            f"Entrenamiento: {info['sesiones']} sesión(es) · {info['muestras_sft']} muestra(s) SFT."
+        )
+
+    def actualizar_progreso_ui(self):
+        self.progreso = sk.cargar_progreso()
+        if hasattr(self, "progreso_ui"):
+            self.progreso_ui.config(text=self.progreso.resumen())
+        if hasattr(self, "skills_resumen_ui"):
+            activos = [s for s in self.skills if s.activo]
+            lineas = [f"●  {s.nombre}" for s in activos[:6]]
+            if len(activos) > 6:
+                lineas.append(f"+ {len(activos) - 6} skill(s) más…")
+            self.skills_resumen_ui.config(text="\n".join(lineas) if lineas else "Sin skills activos.")
+
+    def limite_elegido(self):
+        val = str(self.limite.get()).strip()
+        if val.isdigit():
+            return max(1, int(val))
+        return 0
+
+    def skills_ui(self):
+        self.skills_vista = bloque(self.cuerpo, FONDO)
+        bar = bloque(self.skills_vista, FONDO)
+        bar.pack(fill="x", pady=(0, px(16)))
+        etiqueta(bar, "Skills del agente", 22, LETRA, True).pack(side="left")
+        self.skills_cuenta = etiqueta(bar, "", 13, SUAVE)
+        self.skills_cuenta.pack(side="left", padx=px(14))
+        boton(bar, "+ Nuevo Skill", lambda: EditorSkill(self), True, 13, 12, 7).pack(side="right")
+        boton(bar, "Recargar", self.recargar_skills, tam=13, padx=11, pady=7).pack(side="right", padx=(0, px(8)))
+        boton(bar, "📄 Plantilla .MD", self.nueva_skill_plantilla, tam=13, padx=11, pady=7).pack(side="right", padx=(0, px(8)))
+        boton(bar, "🧠 Auto-crear con Colab", self.autocreate_skill_colab, tam=13, padx=11, pady=7).pack(side="right", padx=(0, px(8)))
+
+        izq = bloque(self.skills_vista, borde=True)
+        izq.pack(side="left", fill="both", expand=True, padx=(0, px(16)))
+        acc = bloque(izq)
+        acc.pack(side="bottom", fill="x", padx=px(11), pady=px(8))
+        self.skills_acciones = []
+        for nom, fn in [("Editar", self.editar_skill), ("Activar / Desactivar", self.alternar_skill),
+                        ("Duplicar", self.duplicar_skill), ("Quitar", self.quitar_skill)]:
+            b = boton(acc, nom, fn, tam=13, padx=11, pady=6)
+            b.pack(side="left", padx=px(3))
+            self.skills_acciones.append(b)
+        bloque(izq, LINEA, height=1).pack(side="bottom", fill="x")
+
+        cont = bloque(izq)
+        cont.pack(fill="both", expand=True)
+        sc = ttk.Scrollbar(cont, orient="vertical")
+        self.skills_canvas = tk.Canvas(cont, bg=PANEL, highlightthickness=0, yscrollcommand=sc.set)
+        sc.configure(command=self.skills_canvas.yview)
+        sc.pack(side="right", fill="y")
+        self.skills_canvas.pack(fill="both", expand=True)
+        self.skills_filas = bloque(self.skills_canvas)
+        self.skills_vent = self.skills_canvas.create_window(0, 0, anchor="nw", window=self.skills_filas)
+        self.skills_canvas.bind("<Configure>", lambda e: self.skills_canvas.itemconfigure(self.skills_vent, width=e.width))
+        self.skills_filas.bind("<Configure>", lambda _: self.skills_canvas.configure(scrollregion=self.skills_canvas.bbox("all")))
+
+        der = bloque(self.skills_vista, borde=True, width=px(430))
+        der.pack(side="right", fill="y")
+        der.pack_propagate(False)
+        d = bloque(der)
+        d.pack(fill="both", expand=True, padx=px(20), pady=px(18))
+        self.sk_titulo = etiqueta(d, "", 18, LETRA, True, wraplength=px(385), justify="left", anchor="w")
+        self.sk_titulo.pack(fill="x")
+        self.sk_estado = etiqueta(d, "", 13, MENTA, True, anchor="w")
+        self.sk_estado.pack(fill="x", pady=(px(4), px(8)))
+        self.sk_desc = etiqueta(d, "", 13, SUAVE, wraplength=px(385), justify="left", anchor="w")
+        self.sk_desc.pack(fill="x", pady=(0, px(8)))
+        self.sk_claves = etiqueta(d, "", 12, AZUL, wraplength=px(385), justify="left", anchor="w")
+        self.sk_claves.pack(fill="x", pady=(0, px(10)))
+        bloque(d, LINEA, height=1).pack(fill="x", pady=(0, px(10)))
+        self.sk_texto = tk.Text(d, bg=FONDO, fg=LETRA, font=fuente(13), relief="flat", wrap="word",
+                                padx=px(10), pady=px(8), state="disabled", highlightthickness=1,
+                                highlightbackground=LINEA)
+        self.sk_texto.pack(fill="both", expand=True)
+        boton(d, "Editar este Skill", self.editar_skill, False, 13, 12, 7).pack(fill="x", pady=(px(10), 0))
+
+    def recargar_skills(self, seleccionar_slug=None):
+        self.skills = sk.cargar_todos()
+        if seleccionar_slug:
+            for i, s in enumerate(self.skills):
+                if s.slug == seleccionar_slug:
+                    self.skill_indice = i
+                    break
+        self.refrescar_skills_ui()
+        self.actualizar_progreso_ui()
+
+    def refrescar_skills_ui(self):
+        if not hasattr(self, "skills_filas"):
+            return
+        for child in self.skills_filas.winfo_children():
+            child.destroy()
+        self.skills_rows = []
+        activos = sum(s.activo for s in self.skills)
+        self.skills_cuenta.config(text=f"{activos} de {len(self.skills)} activos · skills/*.md")
+        for i, s in enumerate(self.skills):
+            fila = bloque(self.skills_filas, height=px(44), cursor="hand2")
+            fila.pack(fill="x")
+            fila.pack_propagate(False)
+            bloque(fila, PANEL, width=px(3)).pack(side="left", fill="y")
+            etiqueta(fila, "●" if s.activo else "○", 14, MENTA if s.activo else SUAVE, True).pack(
+                side="left", padx=(px(14), px(10)))
+            estado_txt = f"Rutina: {s.rutina}" if s.rutina else ("Activo" if s.activo else "Inactivo")
+            etiqueta(fila, estado_txt, 12, AZUL if s.rutina else (MENTA if s.activo else SUAVE)).pack(
+                side="right", padx=px(14))
+            etiqueta(fila, s.nombre, 14, LETRA if s.activo else SUAVE, True, anchor="w").pack(
+                side="left", fill="x", expand=True)
+            for w in [fila, *fila.winfo_children()]:
+                w.bind("<Button-1>", lambda _, j=i: self.seleccionar_skill(j))
+                w.bind("<Double-Button-1>", lambda _: self.editar_skill())
+                w.bind("<Button-3>", lambda e, j=i: self.menu_skill(e, j))
+            self.skills_rows.append(fila)
+        if self.skills:
+            self.seleccionar_skill(min(self.skill_indice, len(self.skills) - 1))
+        else:
+            for b in self.skills_acciones:
+                b.config(state="disabled")
+
+    def seleccionar_skill(self, idx):
+        self.skill_indice = idx
+        for b in self.skills_acciones:
+            b.config(state="normal")
+        for j, fila in enumerate(self.skills_rows):
+            color = SELEC if j == idx else PANEL
+            fila.config(bg=color)
+            for k, w in enumerate(fila.winfo_children()):
+                w.config(bg=MENTA if k == 0 and j == idx else color)
+        s = self.skills[idx]
+        self.sk_titulo.config(text=s.nombre)
+        est = "●  Activo" if s.activo else "○  Desactivado"
+        if s.rutina:
+            est += f"  ·  Vinculado a «{s.rutina}»"
+        self.sk_estado.config(text=est, fg=MENTA if s.activo else ORO)
+        self.sk_desc.config(text=s.descripcion or "Sin descripción.")
+        self.sk_claves.config(text="Palabras clave: " + (", ".join(s.palabras_clave) or "(ninguna)"))
+        self.sk_texto.config(state="normal")
+        self.sk_texto.delete("1.0", "end")
+        self.sk_texto.insert("1.0", s.instrucciones)
+        self.sk_texto.config(state="disabled")
+
+    def menu_skill(self, event, idx):
+        self.seleccionar_skill(idx)
+        s = self.skills[idx]
+        m = menu_contextual(self.root)
+        m.add_command(label="Editar skill", command=self.editar_skill)
+        m.add_command(label="Desactivar" if s.activo else "Activar", command=self.alternar_skill)
+        m.add_command(label="Duplicar skill", command=self.duplicar_skill)
+        m.add_separator()
+        m.add_command(label="Quitar skill", command=self.quitar_skill)
+        abrir_menu(m, event.x_root, event.y_root)
+
+    def editar_skill(self):
+        if self.skills:
+            EditorSkill(self, self.skills[self.skill_indice])
+
+    def nueva_skill_plantilla(self):
+        borrador = sk.Skill(
+            slug="mi-skill-personal",
+            nombre="Mi nuevo Skill",
+            descripcion="Describe en una frase qué resuelve este flujo.",
+            palabras_clave=["palabra1", "palabra2"],
+            instrucciones=sk.plantilla_base_texto(),
+            activo=True,
+            rutina="",
+            archivo=None,
+        )
+        EditorSkill(self, borrador)
+        self.estado("Plantilla cargada · Guía completa en PLANTILLA_SKILL.md.")
+
+    def autocreate_skill_colab(self):
+        if self.generando_skill:
+            return self.estado("Ya se está generando un Skill en Colab…", ORO)
+        if not self.servidor or not self.servidor.vision:
+            self.conectar()
+            return self.informar(
+                "Conecta Colab primero",
+                "Comprueba la conexión con tu modelo visual en la pestaña Agente IA antes de auto-crear un Skill.",
+            )
+
+        def iniciar_generacion(pista):
+            self.generando_skill = True
+            self.estado("Colab está analizando tus flujos e imágenes para redactar un Skill…", MENTA)
+            modelo_elegido = self.modelo_colab.get().strip() or self.servidor.modelo
+            rutinas_snap = list(self.rutinas)
+
+            def tarea():
+                try:
+                    borrador = autodidacta.generar_skill_autodidacta(modelo_elegido, rutinas_snap, pista)
+                    self.eventos.put(("skill_generado", borrador))
+                except Exception as exc:
+                    self.eventos.put(("skill_generado", exc))
+
+            threading.Thread(target=tarea, daemon=True).start()
+
+        self.informar(
+            "Auto-crear Skill con Colab",
+            "Colab analizará el mosaico visual de tus flujos y plantillas (sin atajos) para redactar un borrador editable en skills/*.md.\n\nEscribe una indicación breve o deja el texto sugerido:",
+            iniciar_generacion,
+            "Generar con Colab",
+            inicial="Analizar mis flujos e imágenes actuales",
+        )
+
+    def alternar_skill(self):
+        if not self.skills:
+            return
+        s = self.skills[self.skill_indice]
+        s.activo = not s.activo
+        try:
+            sk.guardar_skill(s)
+        except (ValueError, OSError) as exc:
+            return self.informar("No se pudo actualizar el skill", str(exc))
+        self.recargar_skills(s.slug)
+        self.estado(f"Skill «{s.nombre}» {'activado' if s.activo else 'desactivado'}.")
+
+    def duplicar_skill(self):
+        if not self.skills:
+            return
+        orig = self.skills[self.skill_indice]
+        copia = sk.Skill(
+            slug=sk.slug_seguro(orig.slug + "-copia"),
+            nombre=orig.nombre + " (copia)",
+            descripcion=orig.descripcion,
+            palabras_clave=list(orig.palabras_clave),
+            instrucciones=orig.instrucciones,
+            activo=orig.activo,
+            rutina=orig.rutina,
+        )
+        n = 2
+        ocupados = {s.slug for s in self.skills}
+        while copia.slug in ocupados:
+            copia.slug = sk.slug_seguro(f"{orig.slug}-copia-{n}")
+            n += 1
+        try:
+            guardado = sk.guardar_skill(copia)
+        except (ValueError, OSError) as exc:
+            return self.informar("No se pudo duplicar", str(exc))
+        self.recargar_skills(guardado.slug)
+        self.estado(f"Skill duplicado como «{guardado.nombre}».")
+
+    def quitar_skill(self):
+        if not self.skills:
+            return
+        s = self.skills[self.skill_indice]
+
+        def confirmar():
+            try:
+                sk.eliminar_skill(s)
+            except (ValueError, OSError) as exc:
+                return self.informar("No se pudo quitar el skill", str(exc))
+            self.recargar_skills()
+            self.estado(f"Skill «{s.nombre}» eliminado.")
+
+        self.informar("Quitar Skill", f"¿Eliminar el skill «{s.nombre}» de skills/?", confirmar, "Quitar")
 
     def conectar(self):
         if self.conectando:
+            return
+        try:
+            asistente.configurar(
+                base_url=self.url_colab.get().strip(),
+                modelo=self.modelo_colab.get().strip() or None,
+            )
+        except ValueError as exc:
+            self.conexion_ui.config(text="URL inválida", fg=ORO)
+            self.info_ia.config(text=str(exc))
             return
         self.conectando = True
         self.servidor = None
         self.conexion_ui.config(text="Comprobando…", fg=SUAVE)
         self.info_ia.config(text="Solo se consultan los datos del servidor.")
+        preferido = self.modelo_colab.get().strip() or None
         def comprobar():
             try:
-                res = asistente.estado()
+                res = asistente.estado(preferido=preferido)
             except Exception as e:
                 res = str(e)
             self.eventos.put(("conexion", res))
@@ -517,24 +1143,51 @@ class Panel(Navegacion):
         meta = self.meta.get("1.0", "end").strip()
         if not 1 <= len(meta) <= 1200:
             return self.estado("Escribe un objetivo de hasta 1200 caracteres.", ORO)
-        try:
-            conocida = recordar(meta, self.rutinas)
-        except ValueError as exc:
-            return self.estado(str(exc), ORO)
-        if conocida is not None:
-            self.consentir.set(False)
-            if any(p.tipo != "clic" for p in conocida.pasos):
-                return self.estado("La rutina cambió de acciones. Iníciala desde Rutinas.", ORO)
-            self.iniciar("memoria", rutina=conocida, aprender=self.aprender_ia.get(), hasta=self.limite.get())
-            return
+        destino = self.destino_agente.get().strip()
+        # Regla sin atajos: si el usuario autorizó Colab, siempre se ejecuta el agente multimodal en Colab.
+        if not self.consentir.get():
+            try:
+                conocida = recordar(meta, self.rutinas)
+            except ValueError as exc:
+                return self.estado(str(exc), ORO)
+            if conocida is not None:
+                if any(p.tipo != "clic" for p in conocida.pasos):
+                    return self.estado("La rutina cambió de acciones. Iníciala desde Rutinas.", ORO)
+                lim = self.limite_elegido() or self.progreso.limite_actual
+                self.iniciar("memoria", rutina=conocida, aprender=self.aprender_ia.get(), hasta=lim)
+                return
+            try:
+                directo = agente.intentar_skill_directo(meta, destino)
+            except (ValueError, OSError) as exc:
+                return self.informar("Skill local", str(exc))
+            if directo:
+                self.actualizar_progreso_ui()
+                self.estado(directo[:120])
+                return self.informar("Skill completado localmente", directo)
+            return self.estado("Autoriza el envío de capturas a Colab para iniciar el agente.", ORO)
         if not self.servidor or not self.servidor.vision:
             self.conectar()
             return self.estado("Comprueba que el modelo tenga visión y vuelve a iniciar.", ORO)
-        if not self.consentir.get():
-            return self.estado("Autoriza el envío a Colab para usar el asistente.", ORO)
-        self.consentir.set(False)
-        self.iniciar("ia", meta=meta, modelo=self.servidor.modelo, limite=self.limite.get(),
-                     aprender=self.aprender_ia.get())
+        modelo_activo = self.modelo_colab.get().strip() or self.servidor.modelo
+        self.iniciar(
+            "agente",
+            meta=meta,
+            modelo=modelo_activo,
+            limite=self.limite_elegido(),
+            aprender=self.aprender_ia.get(),
+            automatico=self.agente_auto.get(),
+            auto_aumentar=self.agente_progresivo.get(),
+            destino=destino,
+            nombres_archivos=self.nombres_agente.get().strip(),
+            rutinas_disponibles=list(self.rutinas),
+            skills_activos=list(self.skills),
+            autodidacta_activo=self.agente_autodidacta.get(),
+            escritorio=self.agente_escritorio.get(),
+            propia_hwnd=self.hwnd_propio(),
+        )
+
+    def grabar_clics(self):
+        self.iniciar("grabar", escritorio=self.escritorio.get(), propia_hwnd=self.hwnd_propio())
 
     def lanzar(self):
         desde = self.indice if self.desde.get() else 0
@@ -543,7 +1196,7 @@ class Panel(Navegacion):
             if not (dato.isascii() and dato.isdigit() and len(dato) == 13):
                 return self.estado("Introduce los 13 dígitos del RUC para iniciar.", ORO)
         self.iniciar("rutina", rutina=self.rutina, automatico=self.auto.get(), ruc=dato, desde=desde,
-                     aprender=True)
+                     aprender=True, escritorio=self.escritorio.get(), propia_hwnd=self.hwnd_propio())
 
     def practicar(self):
         if self.sesion:
@@ -600,10 +1253,14 @@ class Panel(Navegacion):
         if self.sesion:
             return
         if modo == "grabar":
+            texto = ("Prepara tus ventanas y pulsa F8. Espera a ver «Grabando» antes de hacer clic "
+                     "(incluye diálogos y ventanas fuera del navegador). F9 guarda y F10 descarta."
+                     if opciones.get("escritorio") else
+                     "Activa la ventana y pulsa F8. Espera a ver «Grabando» antes de hacer clic. "
+                     "F9 guarda y F10 descarta.")
             return self.informar(
                 "Grabar una rutina",
-                "Activa la ventana y pulsa F8. Espera a ver «Grabando» antes de hacer clic. "
-                "F9 guarda y F10 descarta.\n\nLos recortes se guardan en datos. Evita campos privados.",
+                texto + "\n\nLos recortes se guardan en datos. Evita campos privados.",
                 lambda: self._iniciar(modo, opciones), "Continuar")
         self._iniciar(modo, opciones)
 
@@ -652,14 +1309,17 @@ class Panel(Navegacion):
             if modo == "rutina" and indice is not None:
                 self.mostrar_fila(indice)
                 self.desde.set(True)
-            if modo == "ia":
+            if modo in ("ia", "agente"):
                 self.conectar()
             self.estado("Se detuvo la sesión. Revisa el último paso.", ORO)
             self.informar("Sesión detenida", str(res)[:320])
         else:
+            if modo == "agente":
+                self.recargar_skills()
+                self.actualizar_progreso_ui()
             self.estado("Aprendido y guardado en Rutinas." if aprendida else str(res))
-            if modo == "ia" and len(str(res)) > 60:
-                self.informar("Asistente visual", str(res)[:320])
+            if modo in ("ia", "agente") and len(str(res)) > 60:
+                self.informar("Agente visual" if modo == "agente" else "Asistente visual", str(res)[:360])
 
     def al_frente(self):
         if self.root.state() == "iconic":
@@ -680,12 +1340,15 @@ class Panel(Navegacion):
                 if evento == "gpu":
                     self.gpu.config(text="●   OpenCL   ·   " + valor if valor else "●   OpenCV   ·   CPU",
                                     fg=MENTA if valor else SUAVE)
+                if evento == "archivos":
+                    self.recibir_archivos(valor)
                 if evento == "aviso" and self.aviso:
                     self.aviso.mostrar(*valor)
                 if evento == "aviso" and self.demo:
                     self.aviso_practica(*valor)
                 if evento == "final":
                     if self.cerrando:
+                        self.soltar.cerrar()
                         self.root.destroy()
                         return
                     self.terminar(*valor)
@@ -695,23 +1358,49 @@ class Panel(Navegacion):
                         self.servidor = valor
                         self.conexion_ui.config(text="●   Visión disponible" if valor.vision else "Sin visión",
                                                 fg=MENTA if valor.vision else ORO)
-                        self.info_ia.config(text=f"{valor.modelo}\n{asistente.BASE_URL}\nContexto de {valor.contexto:,} tokens")
+                        archivo_txt = f"\n{valor.archivo}" if valor.archivo else ""
+                        self.info_ia.config(text=f"{valor.modelo}{archivo_txt}\n{asistente.BASE_URL}  ·  {valor.contexto:,} tokens")
+                        if hasattr(self, "combo_modelo"):
+                            self.combo_modelo["values"] = valor.modelos or (valor.modelo,)
+                            self.modelo_colab.set(valor.modelo)
                     else:
                         self.conexion_ui.config(text="Sin conexión", fg=ORO)
                         self.info_ia.config(text=valor[:145])
+                if evento == "skill_generado":
+                    self.generando_skill = False
+                    if isinstance(valor, sk.Skill):
+                        self.estado(f"Borrador «{valor.nombre}» generado por Colab. Revísalo y guárdalo.")
+                        EditorSkill(self, valor)
+                    else:
+                        self.estado("No se pudo generar el Skill en Colab.", ORO)
+                        self.informar("Auto-crear Skill", str(valor)[:320])
         except Empty:
             pass
-        self.root.after(45, self.actualizar)
+        self._tick = self.root.after(45, self.actualizar)
+
+    def pausar_reanudar(self):
+        if not self.sesion:
+            return
+        if self.sesion.teclas.modo_pausa:
+            if self.sesion.teclas.pausa.is_set():
+                self.sesion.teclas.pausa.clear()
+                self.sesion.teclas.aceptar.set()
+            else:
+                self.sesion.teclas.pausa.set()
+        else:
+            self.cancelar()
 
     def cancelar(self):
         if self.sesion:
+            self.sesion.teclas.pausa.clear()
             self.sesion.teclas.fin.set()
 
     def cerrar(self):
         if not self.sesion:
+            self.soltar.cerrar()
             self.root.destroy()
         elif not self.cerrando:
             self.cerrando = True
             self.cancelar()
             # Dar margen para soltar los atajos y restaurar el portapapeles.
-            self.root.after(1500, self.root.destroy)
+            self.root.after(1500, lambda: (self.soltar.cerrar(), self.root.destroy()))

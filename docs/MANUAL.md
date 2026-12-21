@@ -48,8 +48,9 @@ La esquina superior derecha muestra el dispositivo OpenCL detectado o el modo CP
 | El panel compacto muestra un recorte con un círculo | Revisa el punto y pulsa **F8** si lo apruebas. |
 | El aviso indica **Tu turno** | Completa la tarea manualmente. Pulsa **F8** cuando estés listo. |
 | Aparece **Grabando** | Haz clic en los controles. Pulsa **F9** para guardar. |
-| Necesitas detenerte | Pulsa **F10**. Si estás grabando, perderás esa grabación. |
-| Se están ejecutando clics automáticos | Mover el ratón más de 10 píxeles desde la posición vigilada o pulsar un botón físico interrumpe la ejecución. |
+| Quieres iniciar o reanudar | Pulsa **F8** (inicia la sesión vinculada o reanuda tras una pausa). |
+| Necesitas pausar (en modo automático) | Pulsa **F10** o usa **⏸ Pausar · F10**. Moving el ratón más de 16 px o hacer clic físico también pausa el flujo automático. |
+| Necesitas finalizar de inmediato | Pulsa **F12** (se intercepta antes del navegador para no abrir DevTools) o **⏹ Finalizar · F12**. |
 
 En algunos portátiles hay que mantener **Fn** para usar las teclas de función. Las confirmaciones y las pausas caducan tras cinco minutos sin respuesta. Los atajos se liberan al salir de la sesión.
 
@@ -67,13 +68,14 @@ En algunos portátiles hay que mantener **Fn** para usar las teclas de función.
 
 ![Crear una rutina con la biblioteca de botones](img/nueva.png)
 
-### Editar un paso
+### Editar un paso, movilidad y menú contextual
 
-Haz doble clic en cualquier fila o selecciona **Editar paso**. Para mover un paso usa **↑** o **↓**. Puedes duplicarlo o quitarlo. El ejemplo integrado se conserva al editarlo y tus cambios se guardan en una copia.
+Haz doble clic en cualquier fila, haz **clic derecho** sobre una fila/opción o selecciona **Editar paso**. El menú contextual permite editar, recortar o transformar la imagen, renombrar, duplicar, mover al inicio/final, iniciar desde ese paso o quitarlo. También puedes **arrastrar filas con el ratón** para reordenarlas o usar las teclas **↑/↓** (navegar), **Alt+↑/↓** (mover), **F2** (editar), **Ctrl+D** (duplicar) y **Supr** (quitar). El ejemplo integrado se conserva al editarlo y tus cambios se guardan en una copia.
 
 ![Editor de un paso con selector de acción y punto de clic](img/paso.png)
 
-- **Capturar con F8** reduce el editor para que actives la ventana y apuntes al botón sin hacer clic. Al pulsar F8 vuelves al editor. Para sustituir el recorte por uno ya preparado usa **Cargar PNG**. En el selector interno, **Subir** lleva a la carpeta superior y **Plantillas** vuelve a los botones de ejemplo. El archivo debe estar en el proyecto y medir de 7 × 7 a 500 × 300 píxeles, con un máximo de 1 MB.
+- **Capturar F8** reduce el editor para que apuntes al botón en cualquier ventana sin hacer clic y pulses F8. Para cargar una imagen usa **Cargar imagen**, **✂ Recortar** o **arrastra el archivo directamente desde el Explorador de Windows** sobre Vision Bot.
+- **Transformador 500 × 500 (≤ 1 MB).** Abre **✂ 500×500** o arrastra una foto PNG, JPG, WebP o BMP. Permite recortar en cuadrado exacto **500 × 500**, recorte **Libre** (de 7 × 7 a 500 × 500 px) o encajar la foto **Completa** en 500 × 500, girar 90°, revisar el peso final garantizado por debajo de 1 MB, guardarlo manualmente con **Guardar PNG como…** o enviarlo directo a `plantillas/` o a un paso.
 - Haz clic sobre la vista previa para ubicar la marca o introduce **X** e **Y** en píxeles. El origen es la esquina superior izquierda. **Centrar** coloca la marca en el centro.
 - **Guardar paso** confirma la edición. También puedes usar Ctrl + Intro.
 
@@ -95,6 +97,10 @@ Las rutinas anteriores también usan estos valores predeterminados al abrirse. E
 | Acción | Cómo funciona |
 | --- | --- |
 | Clic | Busca la imagen y aplica el desplazamiento X e Y dentro de ella. En modo manual puedes corregir la marca con F7. El clic aprobado sustituye la referencia de ese paso cuando hay una corrección. |
+| Doble clic | Hace doble clic izquierdo sobre el control detectado (útil para carpetas y archivos en Windows). |
+| Clic derecho | Abre el menú contextual con clic derecho sobre el control detectado. |
+| Arrastrar | Sujeta el elemento detectado, lo arrastra suavemente hasta las coordenadas «Soltar en» (capturables con F8) y suelta el botón. |
+| Tecla / atajo | Envía una tecla segura elegida de la lista (`Enter`, `Tab`, `Esc`, `Ctrl+S`, `Ctrl+A`, `Retroceso`, `Suprimir`). |
 | Enseñar | Captura un ejemplo cuando se ejecuta por primera vez. Pide confirmación antes del clic. |
 | Punto fijo | X e Y se miden en el área de la ventana, sin el marco ni el título. Funciona al mover la ventana. Si cambia el diseño, revisa el destino. Siempre pide F8. |
 | Espera | Espera el tiempo indicado sin hacer clic. |
@@ -171,22 +177,26 @@ Abre manualmente el portal en la pantalla de búsqueda. Deja vacío el campo de 
 | 09 | Busca **Save** | Pulsa **F8** para abrir el diálogo de guardado. El botón puede verse diferente si el navegador está en otro idioma. |
 | 10 | Pausa en el diálogo de Windows | Escribe el nombre, selecciona la carpeta y guarda tú el PDF. Comprueba el archivo y pulsa **F8** para finalizar. |
 
-Incluso con clics automáticos, los pasos 02 y 09 piden confirmación y las tres pausas siguen activas. Si se abre una ventana independiente, detén la sesión y reanuda en el paso que corresponda vinculando esa ventana. Si ya estás en el diálogo de guardado, termina manualmente.
+Incluso con clics automáticos, los pasos 02 y 09 piden confirmación y las tres pausas siguen activas. Con la casilla **Toda la pantalla (diálogos y fuera del navegador)** activada, el bot trabaja también con ventanas nativas de Windows (como el diálogo **Guardar como**, el Explorador de archivos o el Escritorio) y enmascara su propio panel compacto para no interferir. Si desactivas esa casilla, el bot se limita a la ventana vinculada y a sus diálogos propios (como **Guardar como**).
 
 **Límite de la prueba.** Se verificó el reconocimiento con plantillas y escenas de prueba. Falta validar la secuencia completa en el portal real. El mensaje de fin indica que se recorrieron los pasos. Comprueba por separado que el PDF exista y tenga el contenido esperado.
 
 <a id="asistente"></a>
-## 5. Pedir ayuda al modelo en Colab
+## 5. Modo Agente IA con Skills y progresión automática
 
-Las propuestas nuevas requieren una sesión de Colab con un modelo visual servido mediante llama.cpp y un túnel SSH ya activo. La instalación del bot no crea ese servicio ni incorpora credenciales. Si no tienes el túnel, **Rutinas** y la práctica siguen disponibles.
+La pestaña **Agente IA** permite dar una orden completa en español (por ejemplo, *«Saca el certificado del RUC 0190… y guárdalo en C:\Certificados\empresa.pdf»*) y dejar que el agente ejecute múltiples pasos de forma automática apoyándose en los **Skills** configurados en la pestaña **Skills** (`skills/*.md`).
 
 ![Asistente IA con el modelo de visión detectado y el permiso de envío sin marcar](img/ia.png)
 
-1. Abre **Asistente IA**. El panel consulta el servidor. Busca **Visión disponible** y confirma el nombre del modelo. Si acabas de reconectar el túnel, pulsa **Comprobar conexión**.
-2. Escribe una acción concreta, por ejemplo «Haz clic en el botón 7 de la Calculadora». Empieza con **1** en **Máximo de propuestas**. Puedes elegir 1, 3, 5 u 8.
-3. Asegúrate de que la ventana no muestre datos privados. Marca **Autorizo enviar la ventana elegida a mi Colab** y pulsa **Elegir ventana y pedir propuesta**.
-4. Activa la ventana correcta y pulsa **F8**. Comprueba el círculo cuando llegue la respuesta. **F8** autoriza un clic. **F10** cancela. Si el modelo pide una acción manual o indica que terminó, el control vuelve a ti.
-5. Si autorizaste varias propuestas, el programa toma una nueva captura después de cada clic confirmado hasta que el modelo termina, pide intervención o se alcanza el límite.
+1. Abre **Agente IA**. Escribe la meta y, si quieres, indica la ruta en **Guardar en** (o escríbela directo en el texto, como `C:\Carpeta\archivo.pdf`).
+2. Elige **Pasos máximos** (`Auto progresivo`, `20`, `30`, `40`, `50`, `80` o `100`). Con **Aumentar límite automáticamente** activado, el agente parte de 20 pasos y escala progresivamente con cada tarea completada (`20 → 30 → 40 → 50 → 65 → 80 → 100 → 120`) además de ampliar `+10` pasos en mitad de una tarea larga si sigue avanzando sin atascarse.
+3. Marca **Ejecución automática** si quieres que avance sin pedir F8 en cada acción (**F8** inicia/reanuda, **F10** pausa o reanuda, **F12** finaliza de inmediato; mover el ratón o hacer clic físico pausa el flujo). Ante un CAPTCHA o verificación humana, el agente pausa con `manual`, te deja resolverlo y continúa tras pulsar **F8**.
+4. **Diálogo «Save As / Guardar como» y nombres específicos.** Si el agente abre el diálogo nativo `#32770` de Windows, la acción `guardar_dialogo` localiza automáticamente el campo inferior `File name:` (evitando el buscador superior), escribe la ruta exacta combinando **Guardar en** y **Archivos (opcional)** (admite `{ruc}`, lista separada por comas y evita sobrescrituras con `_2`, `_3`…) y confirma que el archivo exista en disco.
+5. **Autocompletado de RUC.** Al escribir un RUC de 13 dígitos en el campo de búsqueda, Vision Bot comprueba si aparece la lista desplegable amarilla; si no sale, borra el último dígito, lo retecleta con un evento VK real de Windows y hace clic de inmediato en la sugerencia amarilla.
+6. **Registro para entrenamiento.** Cada sesión agéntica guarda capturas, detecciones OpenCV, decisiones, latencias, `eventos.jsonl`, `flujo_aprendido.json`, `ejecuciones.log` y `dataset_sft.jsonl` en la carpeta local `entrenamiento/` (excluida de Git). Puedes abrirla con el botón **📂 Entrenamiento**.
+7. Las acciones disponibles para el agente incluyen `clic`, `doble_clic`, `clic_derecho`, `arrastrar`, `escribir`, `guardar_dialogo`, `tecla`, `scroll`, `esperar` y `usar_skill` (`preparar_carpeta`, `verificar_archivo`, `mover_archivo`, `copiar_archivo`, `adaptar_imagen_500`, `ejecutar_rutina`, `guardar_en_dialogo`, `autocompletar`).
+8. **Skills editables y plantilla `.MD`.** En la pestaña **Skills** puedes activar, desactivar, editar (con doble clic o clic derecho), duplicar o crear tus propios skills en `skills/*.md`. Tienes la guía y plantilla lista en [PLANTILLA_SKILL.md](../PLANTILLA_SKILL.md) (botón **📄 Plantilla .MD**) y el botón **🧠 Auto-crear con Colab** para que la IA de Colab analice visualmente tus flujos e imágenes y redacte un borrador.
+9. **Radar OpenCV + Colab autodidacta y cambio de modelo.** Con **Modo autodidacta OpenCV + Colab** activado, Vision Bot escanea la pantalla actual con OpenCV (escala de grises, Gaussiano `5×5`, gradientes Sobel X/Y y diferencia de color), envía a Colab las detecciones `C1`, `C2`, ... en JPEG rápido (`1184 px`, calidad 88), el mosaico visual de tus flujos (`F1`, `F2`, ...) y permite cambiar de **URL** y **Modelo** (por ejemplo `qwen3.8-27b-q4kp` o `gemma-4-31b-heretic-q4km` Uncensored) directamente en el panel derecho.
 
 **Qué viaja al modelo.** El túnel comienza en este equipo y termina en Colab. Por cada propuesta se envían el área cliente completa de la ventana, el objetivo y las descripciones de clics confirmados en esa sesión. En el navegador pueden verse pestañas, direcciones y documentos. Una captura ya enviada no se puede retirar pulsando F10.
 

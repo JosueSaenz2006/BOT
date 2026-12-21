@@ -59,9 +59,26 @@ def check(padre, texto, variable):
 
 def foto(bgr, zoom=1):
     rgb = Image.fromarray(cv.cvtColor(bgr, cv.COLOR_BGR2RGB))
+    return foto_pil(rgb, zoom)
+
+
+def foto_pil(rgb, zoom=1):
     if zoom != 1:
-        rgb = rgb.resize((round(rgb.width*zoom), round(rgb.height*zoom)), Image.Resampling.LANCZOS)
+        rgb = rgb.resize((max(1, round(rgb.width*zoom)), max(1, round(rgb.height*zoom))), Image.Resampling.LANCZOS)
     return ImageTk.PhotoImage(rgb)
+
+
+def menu_contextual(padre):
+    return tk.Menu(padre, tearoff=0, bg=ALTO, fg=LETRA, activebackground=SELEC,
+                   activeforeground=MENTA, disabledforeground=SUAVE, bd=0,
+                   relief="flat", font=fuente(13))
+
+
+def abrir_menu(menu, x, y):
+    try:
+        menu.tk_popup(x, y)
+    finally:
+        menu.grab_release()
 
 
 def objetivo(canvas, detalle, limite=3, vacio="Ⅱ    Intervención manual"):

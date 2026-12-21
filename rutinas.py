@@ -16,15 +16,36 @@ BASE = Path(__file__).resolve().parent
 DATOS = BASE / "datos"
 RECURSOS = BASE / "plantillas"
 TIPOS = {
-    "clic": "Clic", "aprender": "Enseñar", "punto": "Punto fijo",
-    "pausa": "Pausa", "espera": "Espera", "radio": "Selección",
-    "ruc": "Escribir RUC", "texto": "Escribir texto", "guardar": "Confirmar clic"
+    "clic": "Clic", "doble_clic": "Doble clic", "clic_derecho": "Clic derecho",
+    "arrastrar": "Arrastrar", "aprender": "Enseñar", "punto": "Punto fijo",
+    "pausa": "Pausa", "espera": "Espera", "tecla": "Tecla / atajo",
+    "radio": "Selección", "ruc": "Escribir RUC", "texto": "Escribir texto",
+    "guardar": "Confirmar clic"
 }
-VISUALES = {"clic", "radio", "ruc", "texto", "guardar"}
+VISUALES = {"clic", "doble_clic", "clic_derecho", "arrastrar", "radio", "ruc", "texto", "guardar"}
 ESCRITURAS = {"pegar": "Pegar · Ctrl+V", "teclear": "Teclear · 0,75–1,25 s"}
+TECLAS = {
+    "enter": "Enter (confirmar / guardar)",
+    "tab": "Tab (siguiente campo)",
+    "escape": "Esc (cancelar)",
+    "ctrl+s": "Ctrl+S (guardar archivo)",
+    "ctrl+a": "Ctrl+A (seleccionar todo)",
+    "ctrl+c": "Ctrl+C (copiar)",
+    "ctrl+v": "Ctrl+V (pegar)",
+    "ctrl+l": "Ctrl+L (barra de dirección)",
+    "alt+d": "Alt+D (ruta en Guardar como / Explorador)",
+    "retroceso": "Retroceso (borrar)",
+    "suprimir": "Suprimir (eliminar)",
+    "arriba": "Flecha arriba",
+    "abajo": "Flecha abajo",
+    "avpag": "Avanzar página (PgDn)",
+    "repag": "Retroceder página (PgUp)",
+}
 ENTRE_ACCIONES = (1.0, 2.5)
 ENTRE_TECLAS = (.75, 1.25)
 MAX_PASOS = 100
+MIN_LADO, MAX_LADO = 7, 500
+MAX_BYTES = 1_000_000
 
 
 def par(valor):
@@ -50,6 +71,8 @@ class Paso:
     texto: str = ""
     espera_aleatoria: bool = True
     escritura: str = "pegar"
+    destino: tuple[int, int] | None = None
+    tecla: str = "enter"
 
     def validar(self):
         if self.tipo not in TIPOS:
@@ -61,10 +84,16 @@ class Paso:
             raise ValueError("espera_aleatoria requiere true o false.")
         if self.escritura not in ESCRITURAS:
             raise ValueError("Usa pegar o teclear como modo de escritura.")
+        if self.tecla not in TECLAS:
+            raise ValueError("Tecla no admitida.")
         if self.posicion is not None:
             par(self.posicion)
+        if self.destino is not None:
+            par(self.destino)
         if self.tipo == "punto" and self.posicion is None:
             raise ValueError("El punto fijo requiere una posición de ventana.")
+        if self.tipo == "arrastrar" and self.destino is None:
+            raise ValueError("El arrastre requiere un punto de destino. Captúralo con F8.")
         if self.tipo == "texto" and (not isinstance(self.texto, str) or not self.texto.strip()
                 or not self.texto.isprintable() or len(self.texto) > 200):
             raise ValueError("Escribe de 1 a 200 caracteres visibles, sin saltos de línea.")
@@ -74,7 +103,8 @@ class Paso:
             raise ValueError("Elige un botón o captura uno con F8.")
         h, w = self.imagen.shape[:2]
         x, y = par(self.punto)
-        if not (7 <= w <= 500 and 7 <= h <= 300 and x < w and y < h):
+        validar_tamano(w, h)
+        if not (x < w and y < h):
             raise ValueError(f"El clic debe estar dentro de la imagen de {w} × {h} píxeles.")
 
 
@@ -92,11 +122,15 @@ def escribir(ruta, contenido):
     temporal.replace(ruta)
 
 
+def validar_tamano(w, h):
+    if min(w, h) < MIN_LADO or max(w, h) > MAX_LADO:
+        raise ValueError("Usa una imagen de 7 × 7 a 500 × 500 píxeles.")
+
+
 def decodificar(raw):
-    if (not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw) > 1_000_000
-            or not 7 <= int.from_bytes(raw[16:20], "big") <= 500
-            or not 7 <= int.from_bytes(raw[20:24], "big") <= 300):
-        raise ValueError("Usa un recorte PNG de 7 × 7 a 500 × 300 píxeles, hasta 1 MB.")
+    if not raw.startswith(b"\x89PNG\r\n\x1a\n") or len(raw) > MAX_BYTES:
+        raise ValueError("Usa un recorte PNG de hasta 1 MB.")
+    validar_tamano(int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big"))
     img = cv.imdecode(np.frombuffer(raw, np.uint8), cv.IMREAD_COLOR)
     if img is None:
         raise ValueError("No se pudo leer el PNG.")
@@ -106,16 +140,23 @@ def decodificar(raw):
 def leer_png(archivo):
     ruta = Path(archivo).resolve()
     if (not ruta.is_relative_to(BASE) or ruta.suffix.lower() != ".png"
-            or not ruta.is_file() or ruta.stat().st_size > 1_000_000):
+            or not ruta.is_file() or ruta.stat().st_size > MAX_BYTES):
         raise ValueError("Elige un PNG de hasta 1 MB dentro de VISION-bot.")
     return decodificar(ruta.read_bytes())
 
 
-def archivo_imagen(imagen, guardar):
-    ok, buffer = cv.imencode(".png", imagen)
+def codificar_png(imagen):
+    validar_tamano(imagen.shape[1], imagen.shape[0])
+    ok, buffer = cv.imencode(".png", imagen, [cv.IMWRITE_PNG_COMPRESSION, 9])
     if not ok:
         raise ValueError("No se pudo guardar la plantilla.")
-    raw = buffer.tobytes()
+    if buffer.nbytes > MAX_BYTES:
+        raise ValueError("El PNG supera 1 MB.")
+    return buffer.tobytes()
+
+
+def archivo_imagen(imagen, guardar):
+    raw = codificar_png(imagen)
     nombre = hashlib.sha256(raw).hexdigest()[:32] + ".png"
     if guardar:
         ruta = directorio(DATOS / "imagenes") / nombre
@@ -162,10 +203,14 @@ class Rutina:
                 fila["espera_aleatoria"] = p.espera_aleatoria
             if p.tipo in ("ruc", "texto"):
                 fila["escritura"] = p.escritura
+            if p.tipo == "tecla":
+                fila["tecla"] = p.tecla
             if p.tipo in VISUALES:
                 fila.update(imagen=archivo_imagen(p.imagen, guardar_imagenes), punto=p.punto)
             if p.posicion is not None:
                 fila["posicion_ventana"] = p.posicion
+            if p.tipo == "arrastrar" and p.destino is not None:
+                fila["destino"] = p.destino
             if p.tipo == "texto":
                 fila["texto"] = p.texto
             filas.append(fila)
@@ -218,11 +263,14 @@ def desde_texto(texto, archivo=None):
                         raise ValueError("No se admiten rutas externas.")
                     img = leer_png(ruta)
             pos = fila.get("posicion_ventana")
+            dest = fila.get("destino")
             espera = fila.get("espera", .75)
             paso = Paso(fila["nombre"], img, punto, tipo, espera, par(pos) if pos is not None else None,
                         texto=fila.get("texto", "") if tipo == "texto" else "",
                         espera_aleatoria=fila.get("espera_aleatoria", True),
-                        escritura=fila.get("escritura", "pegar"))
+                        escritura=fila.get("escritura", "pegar"),
+                        destino=par(dest) if dest is not None else None,
+                        tecla=fila.get("tecla", "enter") if tipo == "tecla" else "enter")
             paso.validar()
             r.pasos.append(paso)
         except (KeyError, TypeError, OSError, cv.error, ValueError) as e:
@@ -247,7 +295,7 @@ def catalogo(rutinas):
     opciones = {}
     for r in rutinas:
         for p in r.pasos:
-            if p.tipo not in VISUALES or p.tipo == "texto":
+            if p.tipo not in VISUALES or p.tipo in ("texto", "arrastrar"):
                 continue
             k = clave(p.nombre)
             anterior = opciones.get(k)
