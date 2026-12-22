@@ -200,7 +200,8 @@ class FlujoCriticoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(entrenamiento, "CARPETA_ENTRENAMIENTO", Path(tmp)):
                 reg = entrenamiento.RegistroEntrenamiento(
-                    "Descargar PDF", modelo="qwen-vl", destino="C:\\Out", nombres_archivos="a.pdf"
+                    "Descargar PDF", modelo="qwen-vl", destino="C:\\Out",
+                    nombres_archivos="a.pdf", activo=True,
                 )
                 frame = _frame_con_boton()
                 frame_ia = frame.copy()
@@ -258,6 +259,67 @@ class FlujoCriticoTests(unittest.TestCase):
                     )
             self.assertIn("complet", res.lower())
             self.assertEqual(llamadas["n"], 2)
+
+    def test_multiples_instancias_logopdf_y_mas_de_12_controles(self):
+        frame = np.full((620, 820, 3), (248, 248, 248), dtype=np.uint8)
+        entradas = []
+        # 14 iconos distintos simulando las 14 fases del menú lateral.
+        for idx in range(14):
+            icono = np.full((18, 18, 3), (245, 245, 245), dtype=np.uint8)
+            color = ((idx * 37) % 200 + 20, (idx * 73) % 200 + 20, (idx * 113) % 200 + 20)
+            cv.rectangle(icono, (2, 2), (15, 15), color, 2)
+            cv.line(icono, (3, 3 + (idx % 10)), (14, 14 - (idx % 9)), (15, 15, 15), 2)
+            cv.circle(icono, (6 + (idx % 6), 6 + ((idx * 3) % 6)), 2, (10, 40, 190), -1)
+            y_pos = 25 + idx * 38
+            frame[y_pos:y_pos + 18, 16:34] = icono
+            entradas.append((f"F{idx + 1}", f"fase_{idx + 1:02d}", "plantillas/", "plantilla", "", icono, (9, 9)))
+
+        # Plantilla LOGOPDF repetida en 4 filas de la tabla derecha.
+        logo_pdf = np.full((20, 20, 3), (250, 250, 250), dtype=np.uint8)
+        cv.rectangle(logo_pdf, (2, 2), (17, 9), (35, 35, 210), -1)
+        cv.putText(logo_pdf, "P", (5, 17), cv.FONT_HERSHEY_SIMPLEX, 0.45, (30, 30, 190), 1)
+        ys_filas = [110, 170, 230, 290]
+        for y_f in ys_filas:
+            frame[y_f:y_f + 20, 520:540] = logo_pdf
+        entradas.append(("F15", "LOGOPDF", "plantillas/", "plantilla", "", logo_pdf, (10, 10)))
+
+        dets = vision.escanear_candidatos(frame, entradas)
+        self.assertEqual(len(dets), 18)
+        dets_pdf = sorted([d for d in dets if d.nombre == "LOGOPDF"], key=lambda d: d.punto[1])
+        self.assertEqual(len(dets_pdf), 4)
+        for d_pdf, y_esp in zip(dets_pdf, ys_filas):
+            self.assertAlmostEqual(d_pdf.punto[1], y_esp + 10, delta=2)
+
+        # Verificar que probar_plantilla_opencv enumera las 4 instancias en vez de fallar por Ambiguo.
+        catalogo_mock = [{
+            "id": "F15", "firma": "20x20:pdf", "nombre": "LOGOPDF",
+            "imagen": logo_pdf, "punto": (10, 10), "tipo_paso": "plantilla", "apariciones": [],
+        }]
+        respuestas = [
+            agente.AccionAgente("usar_skill", (0, 0), (0, 0), "", "", 0, 0,
+                                "probar_plantilla_opencv", {"nombre": "LOGOPDF"}, "Listar PDFs"),
+            agente.AccionAgente("fin", (0, 0), (0, 0), "", "", 0, 0, "", {}, "Listo"),
+        ]
+        historiales_vistos = []
+
+        def fake_consultar(titulo, frame_ia, meta, modelo, historial, *rest, **kw):
+            historiales_vistos.append(list(historial))
+            return respuestas.pop(0)
+
+        sesion = motor.Sesion(lambda *a, **k: None)
+        sesion.ventana = MagicMock()
+        sesion.ventana.capturar.return_value = (frame, (0, 0, 820, 620))
+        sesion.ventana.verificar.side_effect = lambda r, p: (r[0] + p[0], r[1] + p[1])
+
+        with patch.object(motor.autodidacta, "construir_catalogo_visual", return_value=catalogo_mock), \
+                patch.object(sesion, "consultar_agente", side_effect=fake_consultar), \
+                patch.object(sesion, "dormir", return_value=None), \
+                patch.object(win, "dialogo_guardar_activo", return_value=None), \
+                patch.object(sk, "cargar_progreso", return_value=sk.ProgresoAgente()), \
+                patch.object(sk, "guardar_progreso"):
+            sesion.guiar_agente("Listar LOGOPDF", "modelo-test", limite=5, automatico=True, autodidacta_activo=True)
+
+        self.assertTrue(any("4 instancia(s)" in h for h in historiales_vistos[-1]))
 
 
 if __name__ == "__main__":

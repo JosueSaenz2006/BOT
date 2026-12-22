@@ -1,6 +1,7 @@
 """Registro local de ejecuciones, capturas y muestras SFT para entrenamiento futuro."""
 from datetime import datetime
 import json
+import os
 from pathlib import Path
 import secrets
 
@@ -29,7 +30,9 @@ def _append_linea(archivo, texto):
 class RegistroEntrenamiento:
     """Almacena una sesión agéntica con capturas, eventos, log y flujo aprendido."""
 
-    def __init__(self, meta, modelo="", destino="", nombres_archivos="", activo=True):
+    def __init__(self, meta, modelo="", destino="", nombres_archivos="", activo=None):
+        if activo is None:
+            activo = os.getenv("VISION_BOT_ENTRENAMIENTO", "1").strip() != "0"
         self.activo = bool(activo)
         self.meta = (meta or "").strip()
         self.modelo = (modelo or "").strip()
