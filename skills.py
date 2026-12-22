@@ -14,6 +14,11 @@ PLANTILLA_ARCHIVO = r.BASE / "PLANTILLA_SKILL.md"
 PROGRESO_ARCHIVO = r.DATOS / "agente_progreso.json"
 ESCALONES = (20, 30, 40, 50, 65, 80, 100, 120)
 BLOQUEADAS = ("c:\\windows", "c:\\program files", "c:\\program files (x86)", "c:\\$recycle.bin")
+RESERVADOS_WINDOWS = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
 
 
 @dataclass
@@ -247,6 +252,63 @@ def _extraer_nombres_archivo(meta, nombres_ui=""):
     return encontrados
 
 
+def sanitizar_nombre_carpeta(nombre):
+    """Limpia un nombre de subcarpeta para Windows evitando caracteres o nombres reservados."""
+    texto = str(nombre or "").strip().strip("\"'")
+    texto = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", texto)
+    texto = re.sub(r"\s+", " ", texto).strip(" .")
+    if not texto or texto in (".", ".."):
+        return ""
+    if texto.upper() in RESERVADOS_WINDOWS:
+        texto += "_"
+    return texto[:90]
+
+
+def subcarpeta_en_contexto(contexto, subcarpeta="", ruta="", crear=True, activar=True):
+    """Resuelve (y opcionalmente crea y activa) una carpeta o subcarpeta dentro de carpeta_base."""
+    ctx = contexto if isinstance(contexto, dict) else {}
+    base_raw = str(
+        ctx.get("carpeta_base")
+        or ctx.get("carpeta_destino")
+        or ctx.get("destino")
+        or ""
+    ).strip()
+    if base_raw:
+        p_base = validar_ruta_local(base_raw, permitir_raiz=True)
+        base = p_base.parent if p_base.suffix and not p_base.is_dir() else p_base
+    else:
+        base = Path.home() / "Downloads"
+
+    ruta_str = str(ruta or "").strip()
+    sub_str = str(subcarpeta or "").strip()
+    norm_ruta = normalizar_ruta_windows(ruta_str) if ruta_str else ""
+
+    if norm_ruta:
+        p = validar_ruta_local(norm_ruta, permitir_raiz=True)
+        carpeta = p.parent if p.suffix and not p.is_dir() else p
+    else:
+        relativo = sub_str or ruta_str
+        if relativo:
+            partes = [sanitizar_nombre_carpeta(p) for p in re.split(r"[\\/]+", relativo)]
+            partes = [p for p in partes if p]
+            if not partes:
+                raise ValueError("El nombre de la subcarpeta no es válido para Windows.")
+            carpeta = base
+            for parte in partes:
+                carpeta = carpeta / parte
+        else:
+            carpeta = base
+
+    carpeta = validar_ruta_local(str(carpeta), permitir_raiz=True)
+    if crear:
+        carpeta.mkdir(parents=True, exist_ok=True)
+    if activar and isinstance(contexto, dict):
+        if not contexto.get("carpeta_base"):
+            contexto["carpeta_base"] = str(base)
+        contexto["carpeta_activa"] = str(carpeta)
+    return carpeta
+
+
 def sanitizar_nombre_archivo(nombre, extension_defecto=".pdf"):
     """Limpia caracteres inválidos para Windows y asegura una extensión válida."""
     texto = str(nombre or "").strip().strip("\"'")
@@ -296,6 +358,8 @@ def analizar_solicitud(meta, destino_ui="", nombres_ui=""):
     return {
         "destino": destino,
         "carpeta_destino": carpeta_destino,
+        "carpeta_base": carpeta_destino,
+        "carpeta_activa": carpeta_destino,
         "nombres_archivos": nombres_archivos,
         "origen": origen,
         "rutas": rutas,
@@ -304,15 +368,16 @@ def analizar_solicitud(meta, destino_ui="", nombres_ui=""):
     }
 
 
-def resolver_ruta_guardado(contexto, sugerido="", indice=0, extension_defecto=".pdf"):
-    """Resuelve la ruta absoluta de guardado respetando carpeta, nombres, {ruc} y colisiones."""
+def resolver_ruta_guardado(contexto, sugerido="", indice=0, extension_defecto=".pdf", subcarpeta=""):
+    """Resuelve la ruta absoluta de guardado respetando carpeta_activa, subcarpetas, {ruc} y colisiones."""
     ctx = contexto or {}
     ruc = str(ctx.get("ruc") or "").strip()
-    carpeta_raw = str(ctx.get("carpeta_destino") or "").strip()
+    carpeta_raw = str(ctx.get("carpeta_activa") or ctx.get("carpeta_destino") or "").strip()
     destino_raw = str(ctx.get("destino") or "").strip()
 
     # Si `sugerido` ya viene como ruta completa de Windows, se respeta su carpeta tras validar.
-    sug_norm = normalizar_ruta_windows(sugerido) if sugerido else ""
+    sug_str = str(sugerido or "").strip()
+    sug_norm = normalizar_ruta_windows(sug_str) if sug_str else ""
     if sug_norm:
         p_sug = validar_ruta_local(sug_norm, permitir_raiz=True)
         if p_sug.suffix:
@@ -322,7 +387,9 @@ def resolver_ruta_guardado(contexto, sugerido="", indice=0, extension_defecto=".
             carpeta = p_sug
             nombre_base = ""
     else:
-        if carpeta_raw:
+        if subcarpeta:
+            carpeta = subcarpeta_en_contexto(ctx, subcarpeta=subcarpeta, crear=False, activar=False)
+        elif carpeta_raw:
             carpeta = validar_ruta_local(carpeta_raw, permitir_raiz=True)
         elif destino_raw:
             p_d = validar_ruta_local(destino_raw, permitir_raiz=True)
@@ -330,10 +397,17 @@ def resolver_ruta_guardado(contexto, sugerido="", indice=0, extension_defecto=".
         else:
             carpeta = Path.home() / "Downloads"
         nombre_base = ""
+        # Si `sugerido` incluye subcarpeta relativa (ej. "Administradores actuales\\cert.pdf").
+        if sug_str and ("\\" in sug_str or "/" in sug_str):
+            trozos = [t for t in re.split(r"[\\/]+", sug_str) if t.strip()]
+            if len(trozos) >= 2:
+                sub_rel = "\\".join(trozos[:-1])
+                carpeta = subcarpeta_en_contexto(ctx, subcarpeta=sub_rel, crear=False, activar=False)
+                nombre_base = trozos[-1]
 
     if not nombre_base:
-        if sugerido and not sug_norm:
-            nombre_base = sugerido
+        if sug_str and not sug_norm:
+            nombre_base = sug_str
         else:
             nombres = list(ctx.get("nombres_archivos") or ())
             if nombres:
@@ -416,14 +490,25 @@ def ejecutar_herramienta(nombre, parametros, contexto):
     clave_h = r.clave(nombre).replace(" ", "_")
 
     if clave_h in ("preparar_carpeta", "crear_carpeta"):
-        objetivo = params.get("ruta") or params.get("destino") or contexto.get("destino") or ""
-        p = validar_ruta_local(objetivo, permitir_raiz=True)
-        carpeta = p.parent if p.suffix else p
-        carpeta.mkdir(parents=True, exist_ok=True)
-        return {"ok": True, "mensaje": f"Carpeta lista: {carpeta}", "carpeta": str(carpeta)}
+        sub = params.get("subcarpeta") or params.get("nombre") or ""
+        objetivo = params.get("ruta") or params.get("destino") or ""
+        if not sub and not objetivo:
+            objetivo = contexto.get("carpeta_activa") or contexto.get("destino") or ""
+        carpeta = subcarpeta_en_contexto(contexto, subcarpeta=sub, ruta=objetivo, crear=True, activar=True)
+        return {
+            "ok": True,
+            "mensaje": f"Carpeta lista y activa para guardar: {carpeta}",
+            "carpeta": str(carpeta),
+        }
 
     if clave_h in ("verificar_archivo", "comprobar_archivo"):
-        objetivo = params.get("ruta") or params.get("destino") or contexto.get("destino") or ""
+        objetivo = str(params.get("ruta") or params.get("destino") or params.get("nombre") or "").strip()
+        if not objetivo:
+            objetivo = str(contexto.get("carpeta_activa") or contexto.get("destino") or "").strip()
+        elif not normalizar_ruta_windows(objetivo):
+            base_act = str(contexto.get("carpeta_activa") or contexto.get("carpeta_destino") or "")
+            if base_act:
+                objetivo = str(Path(base_act) / objetivo)
         p = validar_ruta_local(objetivo, permitir_raiz=True)
         if p.is_file():
             tam = p.stat().st_size
@@ -436,7 +521,7 @@ def ejecutar_herramienta(nombre, parametros, contexto):
             }
         if p.is_dir():
             recientes = sorted((f for f in p.iterdir() if f.is_file()),
-                               key=lambda f: f.stat().st_mtime, reverse=True)[:5]
+                               key=lambda f: f.stat().st_mtime, reverse=True)[:10]
             nombres = [f"{f.name} ({recortes.formato_peso(f.stat().st_size)})" for f in recientes]
             return {
                 "ok": True,
@@ -448,7 +533,13 @@ def ejecutar_herramienta(nombre, parametros, contexto):
 
     if clave_h in ("mover_archivo", "copiar_archivo"):
         origen_s = params.get("origen") or contexto.get("origen") or ""
-        destino_s = params.get("destino") or contexto.get("destino") or ""
+        destino_s = str(params.get("destino") or params.get("nombre") or "").strip()
+        if not destino_s:
+            destino_s = str(contexto.get("carpeta_activa") or contexto.get("destino") or "")
+        elif not normalizar_ruta_windows(destino_s):
+            base_act = str(contexto.get("carpeta_activa") or contexto.get("carpeta_destino") or "")
+            if base_act:
+                destino_s = str(Path(base_act) / destino_s)
         if not origen_s:
             descargas = Path.home() / "Downloads"
             if descargas.is_dir():

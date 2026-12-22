@@ -321,6 +321,116 @@ class FlujoCriticoTests(unittest.TestCase):
 
         self.assertTrue(any("4 instancia(s)" in h for h in historiales_vistos[-1]))
 
+    def test_subcarpeta_activa_y_guardado_por_seccion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "DOCUMENTOS"
+            base.mkdir()
+            ctx = sk.analizar_solicitud(
+                "Extrae RUC 1792500354001 de texto 2", destino_ui=str(base),
+            )
+            self.assertEqual(ctx["carpeta_base"], str(base))
+            self.assertEqual(ctx["carpeta_activa"], str(base))
+
+            res1 = sk.ejecutar_herramienta(
+                "preparar_carpeta", {"subcarpeta": "Administradores: Actuales?"}, ctx,
+            )
+            sub1 = Path(res1["carpeta"])
+            self.assertTrue(sub1.is_dir())
+            self.assertEqual(sub1.parent, base)
+            self.assertEqual(ctx["carpeta_activa"], str(sub1))
+
+            ruta_pdf = sk.resolver_ruta_guardado(ctx, sugerido="CERTIFICADO_{ruc}.pdf")
+            self.assertEqual(ruta_pdf.parent, sub1)
+            self.assertEqual(ruta_pdf.name, "CERTIFICADO_1792500354001.pdf")
+            ruta_pdf.write_bytes(b"%PDF-1.4 ok")
+
+            verif = sk.ejecutar_herramienta(
+                "verificar_archivo", {"nombre": "CERTIFICADO_1792500354001.pdf"}, ctx,
+            )
+            self.assertTrue(verif["existe"])
+
+            # Al crear una segunda sección debe colgar de carpeta_base (hermana, no anidada).
+            res2 = sk.ejecutar_herramienta("preparar_carpeta", {"subcarpeta": "Texto 3"}, ctx)
+            sub2 = Path(res2["carpeta"])
+            self.assertEqual(sub2.parent, base)
+            self.assertEqual(ctx["carpeta_activa"], str(sub2))
+
+    def test_recortar_solo_pagina_y_unir_vertical(self):
+        # Pantalla 1000x760: barra oscura Chrome 0..92, página clara 92..715, taskbar 715..760.
+        frame = np.full((760, 1000, 3), (246, 246, 246), dtype=np.uint8)
+        frame[:92, :] = (40, 36, 34)       # Chrome dark toolbar
+        frame[715:, :] = (28, 25, 22)      # Windows taskbar
+        for idx in range(8):
+            y = 120 + idx * 65
+            cv.putText(frame, f"FILA {idx + 1} - REGISTRO", (340, y),
+                       cv.FONT_HERSHEY_SIMPLEX, 0.7, (30, 30, 30), 2)
+
+        rec = vision.recortar_solo_pagina(frame, (0, 0, 1000, 760), rect_cliente=(0, 0, 1000, 715))
+        # Debe excluir tanto la barra oscura de Chrome (~92 px) como la barra de tareas (~45 px).
+        self.assertLess(rec.shape[0], 635)
+        self.assertGreater(rec.shape[0], 600)
+        self.assertGreater(float(rec[:10, 300:700].mean()), 180.0)
+
+        # Dos tramos solapados de una página alta.
+        larga = np.full((900, 800, 3), (245, 245, 245), dtype=np.uint8)
+        for idx in range(18):
+            y = 30 + idx * 48
+            cv.putText(larga, f"ITEM {idx + 1:02d} DATOS EMPRESA", (260, y),
+                       cv.FONT_HERSHEY_SIMPLEX, 0.65, (25, 25, 25), 2)
+        tramo1 = larga[:500, :]
+        tramo2 = larga[300:800, :]
+        unida = vision.unir_capturas_vertical([tramo1, tramo2])
+        self.assertAlmostEqual(unida.shape[0], 800, delta=6)
+
+    def test_agente_flujo_texto2_subcarpeta_y_captura_pagina(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "DOCS"
+            base.mkdir()
+            frame = np.full((600, 900, 3), (246, 246, 246), dtype=np.uint8)
+            frame[:84, :] = (38, 35, 34)
+            cv.putText(frame, "ADMINISTRADORES ACTUALES", (300, 150),
+                       cv.FONT_HERSHEY_SIMPLEX, 0.8, (20, 20, 20), 2)
+
+            respuestas = [
+                agente.AccionAgente("usar_skill", (0, 0), (0, 0), "", "", 0, 0,
+                                    "preparar_carpeta", {"subcarpeta": "Administradores actuales"},
+                                    "Crear subcarpeta de TEXTO 2"),
+                agente.AccionAgente("usar_skill", (0, 0), (0, 0), "", "", 0, 0,
+                                    "guardar_captura", {"nombre": "CAPTURA_ADMIN_{ruc}.png", "scroll_completo": True},
+                                    "Capturar pagina TEXTO 2"),
+                agente.AccionAgente("guardar_dialogo", (0, 0), (0, 0), "CERTIFICADO_ADMIN_{ruc}.pdf",
+                                    "", 0, 0, "", {}, "Guardar certificado en subcarpeta"),
+                agente.AccionAgente("fin", (0, 0), (0, 0), "", "", 0, 0, "", {}, "TEXTO 2 listo"),
+            ]
+            sesion = motor.Sesion(lambda *a, **k: None)
+            sesion.ventana = MagicMock()
+            sesion.ventana.capturar.return_value = (frame, (0, 0, 900, 600))
+            sesion.ventana.verificar.side_effect = lambda r, p: (r[0] + p[0], r[1] + p[1])
+
+            def fake_guardar(ruta_obj, titulo):
+                ruta_obj.parent.mkdir(parents=True, exist_ok=True)
+                ruta_obj.write_bytes(b"%PDF-1.4 texto2")
+                return True, f"Archivo guardado en {ruta_obj}"
+
+            with patch.object(sesion, "consultar_agente", side_effect=respuestas), \
+                    patch.object(sesion, "guardar_en_dialogo_windows", side_effect=fake_guardar), \
+                    patch.object(sesion, "dormir", return_value=None), \
+                    patch.object(win, "rect_cliente_ventana", return_value=(0, 0, 900, 560)), \
+                    patch.object(win, "dialogo_guardar_activo", return_value=None), \
+                    patch.object(win, "mover"), patch.object(win, "scroll"), \
+                    patch.object(win, "cursor", return_value=(585, 308)), \
+                    patch.object(sk, "cargar_progreso", return_value=sk.ProgresoAgente()), \
+                    patch.object(sk, "guardar_progreso"):
+                res = sesion.guiar_agente(
+                    "RUC 1792500354001 texto 2 administradores", "modelo-test",
+                    limite=10, automatico=True, destino=str(base), autodidacta_activo=False,
+                )
+
+            self.assertIn("complet", res.lower())
+            sub = base / "Administradores actuales"
+            self.assertTrue((sub / "CAPTURA_ADMIN_1792500354001.png").is_file())
+            self.assertTrue((sub / "CERTIFICADO_ADMIN_1792500354001.pdf").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

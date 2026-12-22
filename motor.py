@@ -6,6 +6,8 @@ from random import uniform
 import threading
 import time
 
+import cv2 as cv
+
 import agente
 import autodidacta
 import entrenamiento
@@ -388,6 +390,8 @@ class Sesion:
             self.dormir(.12)
         win.enviar_tecla("ctrl+a")
         self.dormir(.06)
+        win.enviar_tecla("retroceso")
+        self.dormir(.04)
         ruta_txt = str(ruta)
         pegado = False
         with portapapeles.temporal(ruta_txt) as listo:
@@ -402,7 +406,7 @@ class Sesion:
         self.revisar()
         win.enviar_tecla("enter")
 
-        limite_arch = time.monotonic() + 3.5
+        limite_arch = time.monotonic() + 5.0
         while time.monotonic() < limite_arch:
             self.revisar()
             if ruta.is_file() and ruta.stat().st_size > 0:
@@ -412,6 +416,62 @@ class Sesion:
         if dlg_sigue is not None:
             return False, f"El diálogo «{titulo_dlg}» sigue abierto tras enviar {ruta.name}."
         return False, f"Se envió la ruta {ruta}, pero el archivo aún no aparece en disco."
+
+    def capturar_pagina_completa(self, ruta_destino, titulo, caja_norm=None,
+                                 scroll_completo=True, max_scrolls=5):
+        """Captura únicamente el área de la página web (con scroll opcional) y la guarda en PNG."""
+        ruta = sk.validar_ruta_local(str(ruta_destino), permitir_raiz=False)
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        self.avisar(titulo, f"Capturando solo la página en {ruta.name}…")
+        frame0, rect0 = self.ventana.capturar()
+        rect_cli = win.rect_cliente_ventana()
+        vista0 = vision.recortar_solo_pagina(frame0, rect0, rect_cli, caja_norm)
+        vistas = [vista0]
+
+        if scroll_completo and max_scrolls > 0:
+            if rect_cli is not None:
+                sx = rect_cli[0] + int(rect_cli[2] * 0.65)
+                sy = rect_cli[1] + int(rect_cli[3] * 0.55)
+            else:
+                sx = rect0[0] + int(rect0[2] * 0.65)
+                sy = rect0[1] + int(rect0[3] * 0.55)
+            scrolls_hechos = 0
+            try:
+                win.mover((sx, sy))
+                self.puntero = (sx, sy)
+                self.dormir(.05)
+                for _ in range(int(max_scrolls)):
+                    self.revisar()
+                    win.scroll(-6)
+                    self.dormir(.28)
+                    fi, ri = self.ventana.capturar()
+                    vi = vision.recortar_solo_pagina(fi, ri, rect_cli, caja_norm)
+                    prev = vistas[-1]
+                    cx0 = int(vi.shape[1] * 0.28)
+                    if (vi.shape == prev.shape
+                            and float(cv.absdiff(vi[:, cx0:], prev[:, cx0:]).mean()) < 1.5):
+                        break
+                    vistas.append(vi)
+                    scrolls_hechos += 1
+            finally:
+                if scrolls_hechos > 0:
+                    for _ in range(scrolls_hechos + 1):
+                        if self.teclas.fin.is_set():
+                            break
+                        try:
+                            win.scroll(6)
+                        except RuntimeError:
+                            break
+                        self.dormir(.12)
+                    self.dormir(.15)
+
+        final = vision.unir_capturas_vertical(vistas) if len(vistas) > 1 else vistas[0]
+        ok, buf = cv.imencode(".png", final)
+        if not ok:
+            raise RuntimeError("No se pudo codificar la captura de pantalla en PNG.")
+        ruta.write_bytes(buf.tobytes())
+        h, w = final.shape[:2]
+        return ruta, w, h, len(vistas), ruta.stat().st_size
 
     def ejecutar(self, frame, rect, punto, titulo, manual, ruc="", ia=False, corregible=False,
                  texto="", escritura="pegar", accion="clic", destino_arrastre=None, modo_agente=False):
@@ -751,6 +811,7 @@ class Sesion:
                 estado_dialogo = (
                     {
                         "titulo": dlg_info[1],
+                        "carpeta_activa": contexto.get("carpeta_activa") or contexto["carpeta_destino"],
                         "carpeta_destino": contexto["carpeta_destino"],
                         "nombres_archivos": list(contexto["nombres_archivos"]),
                     }
@@ -864,6 +925,9 @@ class Sesion:
                     nombre_sk = clave(accion.skill).replace(" ", "_")
                     if nombre_sk in ("guardar_en_dialogo", "guardar_dialogo"):
                         try:
+                            sub_dlg = str(accion.parametros.get("subcarpeta") or "").strip()
+                            if sub_dlg:
+                                sk.subcarpeta_en_contexto(contexto, subcarpeta=sub_dlg, crear=True, activar=True)
                             sug = str(accion.parametros.get("ruta") or accion.parametros.get("nombre") or accion.texto or "")
                             ruta_obj = sk.resolver_ruta_guardado(contexto, sugerido=sug, indice=guardados_count)
                             ok_g, obs = self.guardar_en_dialogo_windows(ruta_obj, titulo)
@@ -874,6 +938,36 @@ class Sesion:
                                 advertencia = obs
                         except (ValueError, OSError, RuntimeError) as exc:
                             obs = f"Error en guardar_en_dialogo: {exc}"
+                            advertencia = obs
+                    elif nombre_sk in ("guardar_captura", "capturar_pagina", "captura_pagina", "screenshot"):
+                        try:
+                            sub_cap = str(accion.parametros.get("subcarpeta") or "").strip()
+                            if sub_cap:
+                                sk.subcarpeta_en_contexto(contexto, subcarpeta=sub_cap, crear=True, activar=True)
+                            sug_cap = str(
+                                accion.parametros.get("ruta")
+                                or accion.parametros.get("nombre")
+                                or f"CAPTURA_{contexto.get('ruc') or 'pagina'}.png"
+                            )
+                            sc_raw = accion.parametros.get("scroll_completo", True)
+                            sc_bool = (
+                                sc_raw.strip().lower() not in ("false", "0", "no")
+                                if isinstance(sc_raw, str) else bool(sc_raw)
+                            )
+                            caja_cap = accion.parametros.get("caja")
+                            ruta_cap = sk.resolver_ruta_guardado(
+                                contexto, sugerido=sug_cap, extension_defecto=".png",
+                            )
+                            p_cap, cw, ch, tramos, tam_cap = self.capturar_pagina_completa(
+                                ruta_cap, titulo, caja_norm=caja_cap, scroll_completo=sc_bool,
+                            )
+                            verificado_destino = True
+                            obs = (
+                                f"Captura de página guardada en {p_cap} "
+                                f"({cw}×{ch} px, {tramos} tramo(s), {tam_cap:,} bytes)."
+                            )
+                        except (ValueError, OSError, RuntimeError) as exc:
+                            obs = f"Error al guardar captura de página: {exc}"
                             advertencia = obs
                     elif nombre_sk in ("autocompletar", "ingresar_ruc"):
                         valor_ruc = str(accion.parametros.get("ruc") or accion.parametros.get("valor") or contexto.get("ruc") or accion.texto)

@@ -83,9 +83,11 @@ Acciones permitidas:
 - esperar: espera `segundos` (0.5..10) cuando la pantalla esté cargando.
 - usar_skill: ejecuta una herramienta local con `skill` en:
   * ver_flujos (`parametros`: '{"rutina": ""}') -> envía el mosaico visual actualizado de plantillas/flujos.
-  * probar_plantilla_opencv (`parametros`: '{"id": "F1"}' o '{"nombre": "..."}') -> prueba OpenCV multiescala + Sobel sobre la captura actual.
+  * probar_plantilla_opencv (`parametros`: '{"id": "F1"}' o '{"nombre": "..."}') -> prueba OpenCV multiescala + Sobel sobre la captura actual (lista todas las instancias si hay varias).
+  * preparar_carpeta (`parametros`: '{"subcarpeta": "Administradores actuales"}' o '{"ruta": "C:\\..."}') -> crea la carpeta/subcarpeta en Windows y la deja como `carpeta_activa` para los guardados siguientes.
+  * guardar_captura (`parametros`: '{"nombre": "CAPTURA_SECCION.png", "subcarpeta": "", "scroll_completo": true}') -> guarda captura limpia SOLO de la página web (sin barra de tareas ni barra de Chrome) en `carpeta_activa`.
   * guardar_skill_aprendido (`parametros`: '{"nombre": "...", "palabras_clave": "a, b", "instrucciones": "1. ..."}') -> guarda un nuevo Skill `.md` en `skills/`.
-  * preparar_carpeta, verificar_archivo, mover_archivo, copiar_archivo, adaptar_imagen_500, ejecutar_rutina.
+  * verificar_archivo, mover_archivo, copiar_archivo, adaptar_imagen_500, ejecutar_rutina, autocompletar.
 - fin: la meta está cumplida y verificada.
 
 Reglas clave:
@@ -195,7 +197,9 @@ def solicitud_agente(frame, meta, modelo, historial, skills_activos, contexto,
         "paso_actual": paso_num,
         "limite_actual": limite_actual,
         "ruta_destino": contexto.get("destino", ""),
+        "carpeta_base": contexto.get("carpeta_base", contexto.get("carpeta_destino", "")),
         "carpeta_destino": contexto.get("carpeta_destino", ""),
+        "carpeta_activa": contexto.get("carpeta_activa", contexto.get("carpeta_destino", "")),
         "nombres_archivos": list(contexto.get("nombres_archivos") or ()),
         "ruta_origen": contexto.get("origen", ""),
         "ruc_detectado": contexto.get("ruc", ""),

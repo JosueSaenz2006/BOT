@@ -290,3 +290,83 @@ def detectar_sugerencia_amarilla(frame, punto_campo):
     cx = x0 + bx + min(bw // 3, 140)
     cy = y0 + by + bh // 2
     return (max(0, min(w - 1, cx)), max(0, min(h - 1, cy)))
+
+
+def recortar_solo_pagina(frame, rect_frame, rect_cliente=None, caja_norm=None):
+    """Recorta únicamente el área de contenido de la página web (sin barra de tareas ni barra de Chrome)."""
+    h, w = frame.shape[:2]
+    if caja_norm and len(caja_norm) == 4:
+        try:
+            x1, y1, x2, y2 = (int(v) for v in caja_norm)
+            px0 = max(0, min(w - 1, round(min(x1, x2) * w / 1000)))
+            py0 = max(0, min(h - 1, round(min(y1, y2) * h / 1000)))
+            px1 = max(px0 + 1, min(w, round(max(x1, x2) * w / 1000)))
+            py1 = max(py0 + 1, min(h, round(max(y1, y2) * h / 1000)))
+            if (px1 - px0) >= 80 and (py1 - py0) >= 80:
+                return frame[py0:py1, px0:px1].copy()
+        except (TypeError, ValueError):
+            pass
+
+    rec = frame
+    if rect_cliente is not None and rect_frame is not None:
+        fx, fy = rect_frame[0], rect_frame[1]
+        cx, cy, cw, ch = rect_cliente
+        x0 = max(0, cx - fx)
+        y0 = max(0, cy - fy)
+        x1 = min(w, x0 + cw)
+        y1 = min(h, y0 + ch)
+        if (x1 - x0) >= 120 and (y1 - y0) >= 120:
+            rec = frame[y0:y1, x0:x1]
+
+    rh, rw = rec.shape[:2]
+    tope = min(220, rh // 3)
+    if tope > 60 and rw >= 200:
+        # Detectar transición entre barra superior oscura/gris de Chrome/Edge y el contenido claro de la página.
+        banda = cv.cvtColor(rec[:tope, rw // 5: (rw * 4) // 5], cv.COLOR_BGR2GRAY)
+        medias = banda.mean(axis=1)
+        corte_y = 0
+        for y in range(48, tope - 6):
+            if medias[y - 12:y].mean() < 115.0 and medias[y + 1:y + 6].mean() > 165.0:
+                corte_y = y + 1
+        if corte_y >= 48 and (rh - corte_y) >= 120:
+            rec = rec[corte_y:, :]
+    return rec.copy()
+
+
+def unir_capturas_vertical(capturas):
+    """Une verticalmente varias capturas con solapamiento para formar una captura completa de la página."""
+    validas = [img for img in (capturas or ()) if img is not None and img.ndim == 3 and img.shape[0] > 20]
+    if not validas:
+        raise ValueError("No hay capturas válidas para unir.")
+    resultado = validas[0].copy()
+    anterior = validas[0]
+    for siguiente in validas[1:]:
+        if siguiente.shape[1] != anterior.shape[1]:
+            escala_w = anterior.shape[1]
+            nh = max(1, round(siguiente.shape[0] * escala_w / max(1, siguiente.shape[1])))
+            siguiente = cv.resize(siguiente, (escala_w, nh), interpolation=cv.INTER_AREA)
+        ah, aw = anterior.shape[:2]
+        sh, sw = siguiente.shape[:2]
+        # Usar la franja central-derecha para no confundirse con menús laterales fijos ni scrollbar.
+        cx0, cx1 = int(aw * 0.28), max(int(aw * 0.28) + 40, int(aw * 0.92))
+        cx1 = min(aw, cx1)
+        if ah == sh and float(cv.absdiff(anterior[:, cx0:cx1], siguiente[:, cx0:cx1]).mean()) < 1.5:
+            continue
+        h_banda = min(90, max(24, ah // 5))
+        margen_inf = min(20, max(4, ah // 25))
+        y_ini = max(0, ah - h_banda - margen_inf)
+        parche = cv.cvtColor(anterior[y_ini:y_ini + h_banda, cx0:cx1], cv.COLOR_BGR2GRAY)
+        objetivo = cv.cvtColor(siguiente[:, cx0:cx1], cv.COLOR_BGR2GRAY)
+        unido = False
+        if parche.shape[0] < objetivo.shape[0] and float(parche.std()) >= 3.0:
+            mapa = cv.matchTemplate(objetivo, parche, cv.TM_CCOEFF_NORMED)
+            _, score, _, (_, match_y) = cv.minMaxLoc(mapa)
+            y_nuevo = match_y + h_banda + margen_inf
+            if score >= 0.86 and 0 < y_nuevo < sh - 8:
+                resultado = np.vstack([resultado, siguiente[y_nuevo:]])
+                unido = True
+        if not unido:
+            sep = np.full((2, aw, 3), (180, 180, 180), dtype=np.uint8)
+            resultado = np.vstack([resultado, sep, siguiente])
+        anterior = siguiente
+    return resultado

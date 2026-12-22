@@ -1,55 +1,76 @@
 ---
-nombre: Fases del menú por logos (Fase 0, Fase 1, Fase 2 a 14), lupa y LOGOPDF
-descripcion: Recorre el portal por fases (Fase 0 ingreso RUC, transición limpia a Fase 2 fase_02_dos_personas y Fases 1 a 14 guiadas por su logo) descargando todos los LOGOPDF y controles lupa.
-palabras_clave: fase, fases, fase 2, fase02, dos_personas, administradores, representantes, nombramientos, menu, menú, logo, logos, logopdf, lupa, ruc, 001, pdf, pdfs, certificado, certificados, documentos, demas, demás, todos, descargar, saca, extrae, consulta
+nombre: Fases del menú por logos (Fase 0, TEXTO 2 dos personas, Fases 1-14), captura y LOGOPDF
+descripcion: Recorre el portal por logos (Fase 0 RUC, flujo completo de TEXTO 2 fase_02_dos_personas con subcarpeta propia, captura solo de página, Imprimir certificado, casilla, Continuar y cada LOGOPDF) y demás fases.
+palabras_clave: fase, fases, fase 2, fase02, texto 2, texto2, dos_personas, personitas, administradores, representantes, nombramientos, captura, casilla, continuar, menu, menú, logo, logos, logopdf, lupa, ruc, 001, pdf, pdfs, certificado, certificados, documentos, demas, demás, todos, descargar, saca, extrae, consulta
 activo: true
 rutina: 
 ---
-## Regla fundamental: guiarse por LOGOS, no por el texto del menú
-- En el **Menú principal** lateral izquierdo lo importante es el **icono/logo** de cada fila (`fase_01_hoja_lista` a `fase_14_cuaderno_lapiz`), más allá del texto que aparezca a su derecha.
+## Regla fundamental: guiarse por LOGOS, no por el texto genérico
+- En el **Menú principal** lateral izquierdo lo importante es el **icono/logo** de cada fila (`fase_01_hoja_lista` a `fase_14_cuaderno_lapiz`).
+- Al entrar a una fase, **sí lee el nombre real** visible junto al logo o en el título de la sección para crear la subcarpeta de Windows con ese nombre exacto.
 - OpenCV detecta simultáneamente los 14 logos del menú y todas las repeticiones de `LOGOPDF` y `lupa` en `detecciones_opencv` (`C1`, `C2`, ...).
 
 ## Fase 0 — Ingreso por RUC y entrada al sistema
 1. Selecciona el radio `R.U.C.` si no está marcado (centro azul).
 2. En el campo `INGRESE EL RUC`, usa `accion: "escribir"` con los 13 dígitos del RUC (`tecla: ""`, sin Enter).
-3. El motor espera la lista amarilla desplegable; si no sale por el bug del portal, borra el último dígito, lo retecleta con evento VK real y hace clic de inmediato en el recuadro amarillo. Si ya ves el recuadro amarillo en la captura, haz clic en él enseguida.
-4. Pulsa `Consultar` (si aparece un CAPTCHA o verificación humana, devuelve `accion: "manual"` para que la persona lo resuelva y continúe con F8).
-5. La Fase 0 termina cuando carga el expediente con el **Menú principal** de 14 logos a la izquierda (que suele abrirse inicialmente en **Fase 1** `fase_01_hoja_lista` — Información general).
+3. El motor espera la lista amarilla desplegable; si no sale por el bug del portal, borra el último dígito, lo retecleta con evento VK real y hace clic en el recuadro amarillo. Si ya ves el recuadro amarillo en la captura, haz clic en él enseguida.
+4. Pulsa `Consultar` (si aparece un CAPTCHA o verificación humana, devuelve `accion: "manual"` para que la persona lo resuelva y pulse `F8`).
+5. La Fase 0 termina cuando carga el expediente con el **Menú principal** de 14 logos a la izquierda.
 
-## Transición limpia entre fases (ej. al terminar Fase 1 → pasar a Fase 2)
-1. Después de guardar el PDF de la Fase 1 (ej. `INFORMACION_GENERAL_{ruc}.pdf`) con `guardar_dialogo` y `verificar_archivo`, **verifica que no haya quedado abierto ningún visor PDF modal, ventana superpuesta ni pestaña de impresión**:
-   - Si el visor PDF tapa la página o el `Menú principal`, ciérralo primero (clic en `X` / botón `Cerrar` del modal, o `accion: "tecla"` con `tecla: "escape"`) hasta volver a ver libre el **Menú principal** izquierdo.
-2. Busca en `detecciones_opencv` el control con `"nombre": "fase_02_dos_personas"` y haz `clic` usando su `control_opencv` (`"Cx"`).
-3. **Respaldo clave en menús web JSF:** si tras hacer clic sobre el icono `fase_02_dos_personas` (o cualquier `fase_XX_...`) la siguiente captura sigue mostrando exactamente la misma sección en el panel derecho, haz `clic` directamente sobre el **texto azul situado justo a la derecha de ese logo** (misma coordenada `y` del logo y `+25` puntos en `x` sobre escala `0..1000`, equivalente a ~35 px a la derecha del icono).
+## Flujo exacto de TEXTO 2 (`fase_02_dos_personas` — dos personitas azul y rojo)
+Sigue estos pasos en orden estricto al llegar o pasar a **TEXTO 2**:
 
-## Protocolo específico de Fase 2 (`fase_02_dos_personas` — Administradores / Representantes)
-1. Una vez dentro de la vista de **Fase 2**, observa el panel central/derecho:
-   - **Reporte o botón general de impresión/PDF de Fase 2:** si la sección muestra un botón `Imprimir` / `Imprimir información` o icono PDF general de la tabla, ábrelo y guárdalo con `guardar_dialogo` como `ADMINISTRADORES_ACTUALES_{ruc}.pdf` (o `FASE02_GENERAL_{ruc}.pdf`), verificando con `verificar_archivo` y cerrando el visor al terminar.
-   - **Filas de la tabla con `LOGOPDF` (nombramientos / documentos por fila):** revisa todas las detecciones `"nombre": "LOGOPDF"` en `detecciones_opencv` (o llama a `usar_skill` con `probar_plantilla_opencv` y `{"nombre": "LOGOPDF"}` para recibir todas las coordenadas ordenadas de arriba hacia abajo).
-2. Recorre cada `LOGOPDF` de Fase 2 de arriba hacia abajo sin repetir filas ya guardadas en `historial_reciente`:
-   - Haz `clic` en el `LOGOPDF` de la fila → espera el visor → `impresora` → botón azul `Save` / `guardar` → cuando aparezca `#32770` (`Save As / Guardar como`), usa `accion: "guardar_dialogo"` con nombre único `FASE02_DOC1_{ruc}.pdf`, `FASE02_DOC2_{ruc}.pdf`, etc. → confirma con `verificar_archivo` → cierra el visor/modal para regresar a la tabla de Fase 2.
-3. Si la tabla tiene más registros hacia abajo o paginación, usa `scroll` (`delta: -5`) para revisar si aparecen nuevos `LOGOPDF`.
-4. Si la Fase 2 indica que no existen registros o no muestra ningún botón de impresión ni `LOGOPDF`, no repitas clics: pasa de inmediato a **Fase 3 (`fase_03_tres_personas`)** (o devuelve `fin` si el usuario pidió únicamente hasta la Fase 2).
+### Paso 1 — Entrar a TEXTO 2 y crear su subcarpeta en Windows
+1. Si quedó abierto algún visor o modal de una fase anterior (ej. Fase 1), ciérralo primero (`X`, `Cerrar` o `escape`) para ver libre el **Menú principal**.
+2. Haz `clic` en el logo `fase_02_dos_personas` (dos personitas azul y rojo) en `detecciones_opencv`. Respaldo JSF: si la vista derecha no cambia tras clicar el icono, haz `clic` en el texto azul justo a su derecha (`+25` en `x` escala `0..1000`, misma `y`).
+3. Lee el **nombre real de la sección** visible en pantalla (junto al logo de las dos personitas o en el título de la vista) y crea su subcarpeta en Windows llamando a:
+   - `accion: "usar_skill"`, `skill: "preparar_carpeta"`, `parametros: '{"subcarpeta": "<NOMBRE_REAL_TEXTO_2>"}'`.
+   - Esa subcarpeta queda fijada como `carpeta_activa` para todo lo que guardes en TEXTO 2.
 
-## Mapa completo de Fases 1 a 14 en el Menú principal
+### Paso 2 — Captura de pantalla completa SOLO de la página
+1. Con la pantalla principal de TEXTO 2 cargada (antes de abrir modales), llama a:
+   - `accion: "usar_skill"`, `skill: "guardar_captura"`, `parametros: '{"nombre": "CAPTURA_<NOMBRE_REAL_TEXTO_2>_{ruc}.png", "scroll_completo": true}'`.
+2. Esto guarda únicamente el contenido de la página web (sin barra de tareas ni barra superior de Chrome) dentro de `carpeta_activa`, recorre hacia abajo si hay más contenido y vuelve arriba automáticamente.
 
-| Fase | Plantilla en `plantillas/` | Logo visual (independiente del texto) | Qué buscar y cómo nombrar |
+### Paso 3 — Descargar «Imprimir certificado» de TEXTO 2
+1. Haz `clic` en el botón **Imprimir certificado** (control `certificado` en `detecciones_opencv` o por coordenadas).
+2. En el diálogo que se abre, revisa **la casilla** (`CASILLA 1` / `CASILLA 2`):
+   - Si es una casilla normal de formulario del portal, haz `clic` sobre ella.
+   - Si aparece un desafío anti-bot / CAPTCHA («No soy un robot», letras o selección de imágenes), devuelve `accion: "manual"` para que el usuario la complete y reanude con `F8`.
+3. Haz `clic` en **Continuar** (control `continuar`).
+4. Al abrirse el visor PDF, realiza el proceso normal de imprimir y guardar:
+   - `clic` en `impresora` → comprueba `Save as PDF` → `clic` en el botón azul `Save` (`guardar`).
+   - En cuanto se abra la ventana nativa **Save As / Guardar como** (`#32770`), usa `accion: "guardar_dialogo"` con `texto: "CERTIFICADO_<NOMBRE_REAL_TEXTO_2>_{ruc}.pdf"` (se guarda automáticamente dentro de `carpeta_activa`, la subcarpeta de TEXTO 2).
+   - Confirma con `usar_skill` → `verificar_archivo`.
+
+### Paso 4 — Cerrar ventanas abiertas dentro de la pestaña y volver a la interfaz normal
+1. Cierra todas las ventanas emergentes o modales del visor PDF que se hayan abierto **dentro de la pestaña** (clic en su botón `X` / `Cerrar` o `accion: "tecla"` con `tecla: "escape"`) hasta volver a ver limpia la interfaz normal de TEXTO 2 con su tabla de registros.
+
+### Paso 5 — Identificar TODOS los logos `LOGOPDF` de TEXTO 2 y guardar cada uno
+1. Busca en `detecciones_opencv` todas las instancias `"nombre": "LOGOPDF"` (o llama a `usar_skill` → `probar_plantilla_opencv` con `{"nombre": "LOGOPDF"}` para listarlas de arriba hacia abajo; usa `scroll` `delta: -5` si hay más filas abajo).
+2. Por cada `LOGOPDF` pendiente (de arriba hacia abajo, llevando control en `historial_reciente` para no descargar dos veces la misma fila):
+   1. Haz `clic` en ese `LOGOPDF`.
+   2. Atiende **la casilla** (`CASILLA 1` / `CASILLA 2`; si es casilla normal del portal haz `clic`, si es CAPTCHA anti-bot usa `manual` y continúa tras `F8`).
+   3. Haz `clic` en **Continuar** (`continuar`).
+   4. Al abrirse el visor PDF: `clic` en `impresora` → `clic` en el botón azul `Save` (`guardar`) → en **Save As / Guardar como** usa `accion: "guardar_dialogo"` con nombre descriptivo único dentro de `carpeta_activa` (ej. `PDF_01_<NOMBRE_REAL_TEXTO_2>_{ruc}.pdf`, `PDF_02_...` o incluyendo el nombre/cargo/fecha visible de esa fila).
+   5. Verifica con `verificar_archivo` y **cierra las ventanas/modales abiertas dentro de la pestaña** para volver a la tabla normal de TEXTO 2 y seguir con el siguiente `LOGOPDF`.
+3. Cuando ya estén guardados en la subcarpeta de TEXTO 2 la captura de página, el certificado general y todos los `LOGOPDF` disponibles, avanza a la siguiente fase si fue pedida o devuelve `accion: "fin"` listando la subcarpeta y todos los archivos creados.
+
+## Mapa de Fases 1 a 14 en el Menú principal
+
+| Fase | Plantilla en `plantillas/` | Logo visual | Notas / controles clave |
 |---|---|---|---|
-| Fase 1 | `fase_01_hoja_lista` | Hoja con viñetas naranjas y líneas azules | `Imprimir` / `LOGOPDF` → `INFORMACION_GENERAL_{ruc}.pdf` |
-| Fase 2 | `fase_02_dos_personas` | Dos personas (camisa azul y roja) | Reporte general + cada `LOGOPDF` → `ADMINISTRADORES_ACTUALES_{ruc}.pdf`, `FASE02_DOCn_{ruc}.pdf` |
-| Fase 3 | `fase_03_tres_personas` | Grupo de tres personas (verde, rojo, azul) | Reporte / cada `LOGOPDF` → `FASE03_DOCn_{ruc}.pdf` |
-| Fase 4 | `fase_04_dos_hojas` | Dos hojas blancas superpuestas | **Revisar cada `lupa` y cada `LOGOPDF`** → `FASE04_DOCn_{ruc}.pdf` |
-| Fase 5 | `fase_05_perfiles` | Dos perfiles laterales (amarillo y blanco) | Revisar `LOGOPDF` → `FASE05_DOCn_{ruc}.pdf` |
-| Fase 6 | `fase_06_tabla` | Tabla/cuadrícula con cabecera verde | Revisar `LOGOPDF` → `FASE06_DOCn_{ruc}.pdf` |
-| Fase 7 | `fase_07_organigrama` | Organigrama jerárquico negro/amarillo | Revisar `LOGOPDF` → `FASE07_DOCn_{ruc}.pdf` |
-| Fase 8 | `fase_08_calendario` | Calendario azul | Revisar `LOGOPDF` → `FASE08_DOCn_{ruc}.pdf` |
-| Fase 9 | `fase_09_mundo` | Globo terráqueo celeste y verde | Revisar `LOGOPDF` → `FASE09_DOCn_{ruc}.pdf` |
-| Fase 10 | `fase_10_visto_verde` | Visto bueno / check verde (`✔`) | Revisar `LOGOPDF` → `FASE10_DOCn_{ruc}.pdf` |
-| Fase 11 | `fase_11_menu_pdf` | Icono PDF en el menú principal | Certificados / `LOGOPDF` → `FASE11_CERTn_{ruc}.pdf` |
-| Fase 12 | `fase_12_alerta` | Triángulo amarillo de alerta (`!`) | Revisar `LOGOPDF` → `FASE12_DOCn_{ruc}.pdf` |
-| Fase 13 | `fase_13_moneda` | Símbolo de dólar verde (`$`) | Revisar `LOGOPDF` → `FASE13_DOCn_{ruc}.pdf` |
-| Fase 14 | `fase_14_cuaderno_lapiz` | Cuaderno azul con lápiz amarillo | Revisar `LOGOPDF` → `FASE14_DOCn_{ruc}.pdf` |
-
-## Reglas generales para Fase 4 (`lupa`) y avance continuo
-1. **Controles `lupa` (especialmente en Fase 4 `fase_04_dos_hojas`):** enumera todas las detecciones `"nombre": "lupa"`, haz `clic` en cada `lupa` pendiente para abrir el detalle, descarga los `LOGOPDF` internos que aparezcan, regresa a la tabla y sigue con la siguiente fila.
-2. **Sin bloqueos:** si una fase está vacía o no contiene `LOGOPDF` ni `lupa` (ni tras hacer `scroll`), pasa enseguida al logo de la siguiente fase. No devuelvas `fin` hasta completar todas las fases solicitadas y verificar en disco los PDFs guardados.
+| Fase 1 | `fase_01_hoja_lista` | Hoja con viñetas naranjas y líneas azules | Información general (`INFORMACION_GENERAL_{ruc}.pdf`) |
+| Fase 2 | `fase_02_dos_personas` | Dos personas (azul y rojo) | **Flujo completo arriba:** subcarpeta por nombre real + `guardar_captura` + `Imprimir certificado` + todos los `LOGOPDF` |
+| Fase 3 | `fase_03_tres_personas` | Tres personas (verde, rojo, azul) | Subcarpeta por nombre real + revisar `LOGOPDF` |
+| Fase 4 | `fase_04_dos_hojas` | Dos hojas blancas superpuestas | **Usa `lupa` y `LOGOPDF`** dentro de subcarpeta propia |
+| Fase 5 | `fase_05_perfiles` | Dos perfiles laterales (amarillo y blanco) | Revisar `LOGOPDF` |
+| Fase 6 | `fase_06_tabla` | Tabla/cuadrícula con cabecera verde | Revisar `LOGOPDF` |
+| Fase 7 | `fase_07_organigrama` | Organigrama jerárquico negro/amarillo | Revisar `LOGOPDF` |
+| Fase 8 | `fase_08_calendario` | Calendario azul | Revisar `LOGOPDF` |
+| Fase 9 | `fase_09_mundo` | Globo terráqueo celeste y verde | Revisar `LOGOPDF` |
+| Fase 10 | `fase_10_visto_verde` | Visto bueno / check verde (`✔`) | Revisar `LOGOPDF` |
+| Fase 11 | `fase_11_menu_pdf` | Icono PDF en el menú principal | Certificados / `LOGOPDF` |
+| Fase 12 | `fase_12_alerta` | Triángulo amarillo de alerta (`!`) | Revisar `LOGOPDF` |
+| Fase 13 | `fase_13_moneda` | Símbolo de dólar verde (`$`) | Revisar `LOGOPDF` |
+| Fase 14 | `fase_14_cuaderno_lapiz` | Cuaderno azul con lápiz amarillo | Revisar `LOGOPDF` |

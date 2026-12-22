@@ -189,6 +189,22 @@ def rect_ventana(hwnd):
     return rect.left, rect.top, rect.right, rect.bottom
 
 
+def rect_cliente_ventana(hwnd=None):
+    """Devuelve (x, y, ancho, alto) del área cliente de la ventana activa ajena a Vision Bot."""
+    objetivo = hwnd or activa()
+    if not objetivo or proceso(objetivo) == os.getpid():
+        return None
+    if not u.IsWindowVisible(objetivo) or u.IsIconic(objetivo):
+        return None
+    try:
+        x, y, ancho, alto = posicion(objetivo)
+    except RuntimeError:
+        return None
+    if min(ancho, alto) < 100:
+        return None
+    return x, y, ancho, alto
+
+
 def pantalla_virtual():
     x, y = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
     ancho, alto = u.GetSystemMetrics(78), u.GetSystemMetrics(79)
