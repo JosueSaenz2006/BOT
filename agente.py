@@ -77,8 +77,8 @@ Acciones permitidas:
 - clic, doble_clic, clic_derecho: actúan en `control_opencv` o en `(x, y)` (`0..1000`).
 - arrastrar: sujeta en `control_opencv` o `(x, y)` y suelta en `(x2, y2)`.
 - escribir: si `control_opencv` o `x>0`/`y>0` primero hace clic ahí, luego escribe `texto` (sin saltos de línea). Para pulsar Enter al final pon `tecla="enter"`. Si escribes un RUC de 13 dígitos en un campo con autocompletado, Vision Bot comprueba la lista amarilla; si no aparece, borra el último dígito, lo retecleta con tecla VK real y hace clic en el recuadro amarillo.
-- guardar_dialogo: úsalo en cuanto se abra el diálogo nativo de Windows «Save As / Guardar como» (o cuando `dialogo_guardar_activo` venga informado). Escribe automáticamente la ruta completa de `carpeta_destino` + nombre de `nombres_archivos` (o `texto` si propones un nombre específico) y confirma el guardado.
-- tecla: envía una tecla segura: enter, tab, escape, ctrl+s, ctrl+a, ctrl+c, ctrl+v, ctrl+l, alt+d, retroceso, suprimir, arriba, abajo, avpag, repag.
+- guardar_dialogo: úsalo en cuanto se abra el diálogo nativo de Windows «Save As / Guardar como» (o cuando `dialogo_guardar_activo` venga informado). Escribe automáticamente la ruta completa de `carpeta_activa` + nombre (o `texto` si propones un nombre específico), confirma el guardado y, si el documento se abrió en una pestaña nueva del navegador, regresa automáticamente a la pestaña principal del portal.
+- tecla: envía una tecla segura: enter, tab, escape, ctrl+s, ctrl+a, ctrl+c, ctrl+v, ctrl+w, ctrl+tab, ctrl+l, alt+d, retroceso, suprimir, arriba, abajo, avpag, repag.
 - scroll: desplaza la rueda del ratón en `(x, y)` con `delta` (-15..15, negativo baja, positivo sube).
 - esperar: espera `segundos` (0.5..10) cuando la pantalla esté cargando.
 - usar_skill: ejecuta una herramienta local con `skill` en:
@@ -86,15 +86,18 @@ Acciones permitidas:
   * probar_plantilla_opencv (`parametros`: '{"id": "F1"}' o '{"nombre": "..."}') -> prueba OpenCV multiescala + Sobel sobre la captura actual (lista todas las instancias si hay varias).
   * preparar_carpeta (`parametros`: '{"subcarpeta": "Administradores actuales"}' o '{"ruta": "C:\\..."}') -> crea la carpeta/subcarpeta en Windows y la deja como `carpeta_activa` para los guardados siguientes.
   * guardar_captura (`parametros`: '{"nombre": "CAPTURA_SECCION.png", "subcarpeta": "", "scroll_completo": true}') -> guarda captura limpia SOLO de la página web (sin barra de tareas ni barra de Chrome) en `carpeta_activa`.
+  * volver_pestana_portal (`parametros`: '{}') -> cierra de forma segura la pestaña extra del navegador (ej. PDF o nueva página de Fase 12, sin cerrar jamás el portal principal) y regresa a la pestaña `PORTAL DE INFORMACIÓN`.
   * guardar_skill_aprendido (`parametros`: '{"nombre": "...", "palabras_clave": "a, b", "instrucciones": "1. ..."}') -> guarda un nuevo Skill `.md` en `skills/`.
   * verificar_archivo, mover_archivo, copiar_archivo, adaptar_imagen_500, ejecutar_rutina, autocompletar.
+- manual: pausa para que la persona complete CAPTCHAs, contraseñas, pagos o decisiones ambiguas; tras F8 continuarás.
 - fin: la meta está cumplida y verificada.
 
 Reglas clave:
 1. En campos no usados deja 0, 0.0 o "".
 2. Indica en `motivo` qué haces en español claro (máximo 78 caracteres).
-3. Si el usuario pidió guardar en una ruta C:\\..., cuando aparezca el diálogo «Save As / Guardar como» usa `guardar_dialogo` (no hagas clic manual en carpetas). Antes de `fin`, verifica con `verificar_archivo`.
-4. No repitas un clic idéntico que no cambió la pantalla; cambia de estrategia (scroll, tecla, otro control, probar_plantilla_opencv o manual)."""
+3. Si el usuario pidió guardar en una ruta C:\\..., cuando aparezca el diálogo «Save As / Guardar como» usa `guardar_dialogo` (no hagas clic manual en carpetas).
+4. Anti-bucle de pestañas: revisa siempre `titulo_ventana_activa` y `resumen_guardados`. Si ya guardaste el PDF actual y sigues en una pestaña nueva (que NO es `PORTAL DE INFORMACIÓN`), llama de inmediato a `usar_skill` con `volver_pestana_portal`; NUNCA descargues dos veces el mismo PDF.
+5. No repitas un clic idéntico que no cambió la pantalla; cambia de estrategia (scroll, tecla, otro control, probar_plantilla_opencv o manual)."""
 
 
 @dataclass(frozen=True)
@@ -174,7 +177,7 @@ def interpretar_agente(texto, ancho, alto):
     return AccionAgente(acc, p1, p2, txt, tecla, delta, segundos, skill, parametros, motivo, control_opencv)
 
 
-def _codificar_jpeg(frame, max_dim=1184, calidad=88):
+def _codificar_jpeg(frame, max_dim=1024, calidad=80):
     h, w = frame.shape[:2]
     escala = min(1.0, max_dim / max(h, w))
     img = cv.resize(frame, None, fx=escala, fy=escala, interpolation=cv.INTER_AREA) if escala < 1 else frame
@@ -184,14 +187,14 @@ def _codificar_jpeg(frame, max_dim=1184, calidad=88):
     return base64.b64encode(buf.tobytes()).decode("ascii")
 
 
-def _codificar_png(frame, max_dim=1184):
-    return _codificar_jpeg(frame, max_dim=max_dim, calidad=88)
+def _codificar_png(frame, max_dim=1024):
+    return _codificar_jpeg(frame, max_dim=max_dim, calidad=80)
 
 
 def solicitud_agente(frame, meta, modelo, historial, skills_activos, contexto,
                      rutinas_disponibles, paso_num, limite_actual, advertencia="",
                      detecciones_opencv=(), inventario=None, imagenes_extra=(),
-                     estado_dialogo=None):
+                     estado_dialogo=None, titulo_ventana=""):
     payload = {
         "meta": meta,
         "paso_actual": paso_num,
@@ -207,6 +210,12 @@ def solicitud_agente(frame, meta, modelo, historial, skills_activos, contexto,
         "detecciones_opencv": list(detecciones_opencv),
         "historial_reciente": historial[-25:],
     }
+    titulo_v = titulo_ventana or contexto.get("titulo_ventana_activa", "")
+    if titulo_v:
+        payload["titulo_ventana_activa"] = str(titulo_v)[:140]
+    guardados = sk.resumen_guardados(contexto)
+    if guardados:
+        payload["resumen_guardados"] = guardados
     if estado_dialogo:
         payload["dialogo_guardar_activo"] = estado_dialogo
     if inventario is not None:
@@ -216,18 +225,18 @@ def solicitud_agente(frame, meta, modelo, historial, skills_activos, contexto,
     sistema = REGLAS_AGENTE + "\n\n## Skills activos para esta tarea\n" + sk.resumen_skills_prompt(skills_activos)
     contenido = [
         {"type": "text", "text": json.dumps(payload, ensure_ascii=False)},
-        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _codificar_jpeg(frame, 1184, 88)}},
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _codificar_jpeg(frame, 1024, 80)}},
     ]
     for img_extra in imagenes_extra or ():
         if img_extra is not None:
             contenido.append({
                 "type": "image_url",
-                "image_url": {"url": "data:image/jpeg;base64," + _codificar_jpeg(img_extra, 1184, 85)},
+                "image_url": {"url": "data:image/jpeg;base64," + _codificar_jpeg(img_extra, 1024, 78)},
             })
     return {
         "model": modelo,
         "stream": True,
-        "max_tokens": 4096,
+        "max_tokens": 512,
         "temperature": .4,
         "top_p": .85,
         "top_k": 20,
@@ -253,7 +262,7 @@ def solicitud_agente(frame, meta, modelo, historial, skills_activos, contexto,
 def proponer_agente(frame, meta, modelo, historial, skills_activos, contexto,
                     rutinas_disponibles, paso_num, limite_actual, advertencia,
                     detecciones_opencv=(), inventario=None, imagenes_extra=(),
-                    estado_dialogo=None, cancelar=lambda: None, detener=None):
+                    estado_dialogo=None, titulo_ventana="", cancelar=lambda: None, detener=None):
     extras = [img for img in (imagenes_extra or ()) if img is not None]
     with asistente.turno(cancelar):
         servidor = asistente.estado_rapido(preferido=modelo or None)
@@ -265,6 +274,7 @@ def proponer_agente(frame, meta, modelo, historial, skills_activos, contexto,
             rutinas_disponibles, paso_num, limite_actual, advertencia,
             detecciones_opencv=detecciones_opencv, inventario=inventario,
             imagenes_extra=extras, estado_dialogo=estado_dialogo,
+            titulo_ventana=titulo_ventana,
         )
         cancelar()
         try:

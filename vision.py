@@ -136,16 +136,18 @@ class DeteccionOpenCV:
 
 
 def escanear_candidatos(frame, entradas_catalogo, escalas=(1.0, 0.9, 1.1, 0.8, 1.25),
-                        umbral_corr=0.78, umbral_final=0.82, max_resultados=32,
-                        max_por_plantilla=6, cancelar=lambda: None):
-    """Escanea múltiples plantillas e instancias con correlación multiescala, Sobel y color."""
+                        umbral_corr=0.78, umbral_final=0.82, max_resultados=45,
+                        max_por_plantilla=15, cancelar=lambda: None):
+    """Escanea múltiples plantillas e instancias con salida rápida en escala 1.0, Sobel y color."""
     if not entradas_catalogo:
         return []
     alto, ancho = frame.shape[:2]
     fondo = gris(frame).get()
     hallazgos = []
-    primarias = tuple(s for s in escalas if s in (1.0, 0.9, 1.1))
-    secundarias = tuple(s for s in escalas if s not in (1.0, 0.9, 1.1))
+    nivel1 = tuple(s for s in escalas if s == 1.0)
+    nivel2 = tuple(s for s in escalas if s in (0.9, 1.1))
+    nivel3 = tuple(s for s in escalas if s not in (1.0, 0.9, 1.1))
+    niveles = tuple((g, idx > 0) for idx, g in enumerate((nivel1, nivel2, nivel3)) if g)
     for item in entradas_catalogo:
         cancelar()
         id_plantilla, nombre, origen, tipo_paso, siguiente_paso, plantilla_bgr, punto_rel = item
@@ -153,8 +155,8 @@ def escanear_candidatos(frame, entradas_catalogo, escalas=(1.0, 0.9, 1.1, 0.8, 1
             continue
         h, w = plantilla_bgr.shape[:2]
         candidatos_item = []
-        for grupo, permitir_salida in ((primarias, False), (secundarias, True)):
-            if permitir_salida and any(c[0] >= 0.90 for c in candidatos_item):
+        for grupo, permitir_salida in niveles:
+            if permitir_salida and any(c[0] >= 0.88 for c in candidatos_item):
                 break
             for escala in grupo:
                 cancelar()

@@ -32,6 +32,8 @@ TECLAS = {
     "ctrl+a": "Ctrl+A (seleccionar todo)",
     "ctrl+c": "Ctrl+C (copiar)",
     "ctrl+v": "Ctrl+V (pegar)",
+    "ctrl+w": "Ctrl+W (cerrar pestaña actual)",
+    "ctrl+tab": "Ctrl+Tab (cambiar pestaña)",
     "ctrl+l": "Ctrl+L (barra de dirección)",
     "alt+d": "Alt+D (ruta en Guardar como / Explorador)",
     "retroceso": "Retroceso (borrar)",

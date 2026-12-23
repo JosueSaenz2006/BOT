@@ -1,76 +1,59 @@
 ---
-nombre: Fases del menú por logos (Fase 0, TEXTO 2 dos personas, Fases 1-14), captura y LOGOPDF
-descripcion: Recorre el portal por logos (Fase 0 RUC, flujo completo de TEXTO 2 fase_02_dos_personas con subcarpeta propia, captura solo de página, Imprimir certificado, casilla, Continuar y cada LOGOPDF) y demás fases.
-palabras_clave: fase, fases, fase 2, fase02, texto 2, texto2, dos_personas, personitas, administradores, representantes, nombramientos, captura, casilla, continuar, menu, menú, logo, logos, logopdf, lupa, ruc, 001, pdf, pdfs, certificado, certificados, documentos, demas, demás, todos, descargar, saca, extrae, consulta
+nombre: Fases 0 a 14 completas por logos (captura, paginador máximo, lupa, Excel, PDF y pestañas)
+descripcion: Guía completa para recorrer todas las fases (Fase 0 a Fase 14) del portal por sus logos, maximizar filas en tablas, manejar botón verde, pestañas nuevas sin bucles, Excel, lupa y hasta 200+ PDFs.
+palabras_clave: fase, fases, fase 1, fase 2, fase 3, fase 4, fase 5, fase 6, fase 7, fase 8, fase 9, fase 10, fase 11, fase 12, fase 13, fase 14, texto 2, texto2, dos_personas, administradores, captura, casilla, continuar, verde, pestana, pestaña, excel, exportar, generar, paginador, cerrar, menu, menú, logo, logos, logopdf, lupa, ruc, 001, pdf, pdfs, certificado, certificados, documentos, demas, demás, todos, descargar, saca, extrae, consulta
 activo: true
 rutina: 
 ---
-## Regla fundamental: guiarse por LOGOS, no por el texto genérico
-- En el **Menú principal** lateral izquierdo lo importante es el **icono/logo** de cada fila (`fase_01_hoja_lista` a `fase_14_cuaderno_lapiz`).
-- Al entrar a una fase, **sí lee el nombre real** visible junto al logo o en el título de la sección para crear la subcarpeta de Windows con ese nombre exacto.
-- OpenCV detecta simultáneamente los 14 logos del menú y todas las repeticiones de `LOGOPDF` y `lupa` en `detecciones_opencv` (`C1`, `C2`, ...).
+## Reglas globales obligatorias para TODAS las fases (0 a 14)
+1. **Identificación por LOGOS del Menú principal:** En el menú lateral izquierdo localiza cada fase por su plantilla `fase_01_hoja_lista` a `fase_14_cuaderno_lapiz` en `detecciones_opencv` (respaldo JSF: si clicar el icono no cambia el panel derecho, haz clic sobre el texto azul a su derecha `+25` en `x`, misma `y`).
+2. **Subcarpeta propia por fase:** Al entrar a cada fase, lee su nombre real en pantalla y ejecuta `usar_skill: "preparar_carpeta"` con `{"subcarpeta": "<NOMBRE_REAL_DE_LA_FASE>"}` para crearla en Windows y fijarla como `carpeta_activa`.
+3. **Anti-bucle en pestañas nuevas y botón verde:**
+   - Al pulsar un PDF/certificado + casilla + `Continuar`, si salta un aviso modal con el **botón verde de visto** (`boton_verde_check`), haz `clic` en `boton_verde_check`.
+   - Si el documento abre una **pestaña nueva del navegador** (ej. `Microso...` o visor PDF, distinto a `PORTAL DE INFORMACIÓN`), realiza el guardado con `guardar_dialogo`; Vision Bot cerrará esa pestaña extra y te devolverá automáticamente a `SC PORTAL DE INFORMACIÓN` (`pestana_portal_sc`).
+   - Revisa siempre `titulo_ventana_activa` y `resumen_guardados`: si ya guardaste el PDF actual y sigues en una pestaña distinta a `PORTAL DE INFORMACIÓN`, llama de inmediato a `usar_skill: "volver_pestana_portal"` (o clic en `pestana_portal_sc`). **NUNCA descargues dos veces el mismo PDF.**
+   - Si se abrió un modal **dentro** de la misma pestaña del portal, ciérralo con `boton_cerrar` (`❌ Cerrar`) o `X` / `escape` antes de continuar.
+4. **Paginador de tablas (`1-15 de 18 filas` / `[15 v]` / `>>`):**
+   - Antes de empezar a descargar PDFs o lupas de una tabla, revisa el contador inferior (`1-X de Y filas`).
+   - Haz `clic` en el selector desplegable (`paginador_selector`, flecha `v` a la derecha del número) y elige el **NÚMERO MÁXIMO disponible** justo encima de `*` (`20`, `50` o `100`).
+   - Si el total de filas `Y` es mayor que la página actual (ej. 200 archivos en Fase 8 con páginas de 100), al terminar todas las filas de la página actual haz `clic` en `paginador_siguiente` (`>>`) para pasar a la página 2, 3, … hasta completar el total sin repetir ninguno.
+5. **Casilla / CAPTCHA:** Si aparece `CASILLA 1` / `CASILLA 2` como casilla normal del formulario, haz clic y luego en `Continuar`. Si aparece un CAPTCHA anti-bot («No soy un robot» / imágenes / letras), usa `accion: "manual"` para que el usuario lo resuelva y continúe con `F8`.
+6. **Subflujo estándar de cada `LOGOPDF` / `LOGOPDF_rojo`:**
+   - `clic` en el logo PDF (`LOGOPDF` o `LOGOPDF_rojo`) → casilla → `Continuar` (`continuar`) → `boton_verde_check` si aparece → en el visor `impresora` → botón azul `Save` (`guardar`) → `guardar_dialogo` con nombre único (ej. `FASE08_PDF_001_{ruc}.pdf`) → si quedó pestaña nueva, `volver_pestana_portal` → si quedó modal interno, `boton_cerrar`.
 
-## Fase 0 — Ingreso por RUC y entrada al sistema
-1. Selecciona el radio `R.U.C.` si no está marcado (centro azul).
-2. En el campo `INGRESE EL RUC`, usa `accion: "escribir"` con los 13 dígitos del RUC (`tecla: ""`, sin Enter).
-3. El motor espera la lista amarilla desplegable; si no sale por el bug del portal, borra el último dígito, lo retecleta con evento VK real y hace clic en el recuadro amarillo. Si ya ves el recuadro amarillo en la captura, haz clic en él enseguida.
-4. Pulsa `Consultar` (si aparece un CAPTCHA o verificación humana, devuelve `accion: "manual"` para que la persona lo resuelva y pulse `F8`).
-5. La Fase 0 termina cuando carga el expediente con el **Menú principal** de 14 logos a la izquierda.
+---
 
-## Flujo exacto de TEXTO 2 (`fase_02_dos_personas` — dos personitas azul y rojo)
-Sigue estos pasos en orden estricto al llegar o pasar a **TEXTO 2**:
+## Guía exacta fase por fase (Fase 0 a Fase 14)
 
-### Paso 1 — Entrar a TEXTO 2 y crear su subcarpeta en Windows
-1. Si quedó abierto algún visor o modal de una fase anterior (ej. Fase 1), ciérralo primero (`X`, `Cerrar` o `escape`) para ver libre el **Menú principal**.
-2. Haz `clic` en el logo `fase_02_dos_personas` (dos personitas azul y rojo) en `detecciones_opencv`. Respaldo JSF: si la vista derecha no cambia tras clicar el icono, haz `clic` en el texto azul justo a su derecha (`+25` en `x` escala `0..1000`, misma `y`).
-3. Lee el **nombre real de la sección** visible en pantalla (junto al logo de las dos personitas o en el título de la vista) y crea su subcarpeta en Windows llamando a:
-   - `accion: "usar_skill"`, `skill: "preparar_carpeta"`, `parametros: '{"subcarpeta": "<NOMBRE_REAL_TEXTO_2>"}'`.
-   - Esa subcarpeta queda fijada como `carpeta_activa` para todo lo que guardes en TEXTO 2.
-
-### Paso 2 — Captura de pantalla completa SOLO de la página
-1. Con la pantalla principal de TEXTO 2 cargada (antes de abrir modales), llama a:
-   - `accion: "usar_skill"`, `skill: "guardar_captura"`, `parametros: '{"nombre": "CAPTURA_<NOMBRE_REAL_TEXTO_2>_{ruc}.png", "scroll_completo": true}'`.
-2. Esto guarda únicamente el contenido de la página web (sin barra de tareas ni barra superior de Chrome) dentro de `carpeta_activa`, recorre hacia abajo si hay más contenido y vuelve arriba automáticamente.
-
-### Paso 3 — Descargar «Imprimir certificado» de TEXTO 2
-1. Haz `clic` en el botón **Imprimir certificado** (control `certificado` en `detecciones_opencv` o por coordenadas).
-2. En el diálogo que se abre, revisa **la casilla** (`CASILLA 1` / `CASILLA 2`):
-   - Si es una casilla normal de formulario del portal, haz `clic` sobre ella.
-   - Si aparece un desafío anti-bot / CAPTCHA («No soy un robot», letras o selección de imágenes), devuelve `accion: "manual"` para que el usuario la complete y reanude con `F8`.
-3. Haz `clic` en **Continuar** (control `continuar`).
-4. Al abrirse el visor PDF, realiza el proceso normal de imprimir y guardar:
-   - `clic` en `impresora` → comprueba `Save as PDF` → `clic` en el botón azul `Save` (`guardar`).
-   - En cuanto se abra la ventana nativa **Save As / Guardar como** (`#32770`), usa `accion: "guardar_dialogo"` con `texto: "CERTIFICADO_<NOMBRE_REAL_TEXTO_2>_{ruc}.pdf"` (se guarda automáticamente dentro de `carpeta_activa`, la subcarpeta de TEXTO 2).
-   - Confirma con `usar_skill` → `verificar_archivo`.
-
-### Paso 4 — Cerrar ventanas abiertas dentro de la pestaña y volver a la interfaz normal
-1. Cierra todas las ventanas emergentes o modales del visor PDF que se hayan abierto **dentro de la pestaña** (clic en su botón `X` / `Cerrar` o `accion: "tecla"` con `tecla: "escape"`) hasta volver a ver limpia la interfaz normal de TEXTO 2 con su tabla de registros.
-
-### Paso 5 — Identificar TODOS los logos `LOGOPDF` de TEXTO 2 y guardar cada uno
-1. Busca en `detecciones_opencv` todas las instancias `"nombre": "LOGOPDF"` (o llama a `usar_skill` → `probar_plantilla_opencv` con `{"nombre": "LOGOPDF"}` para listarlas de arriba hacia abajo; usa `scroll` `delta: -5` si hay más filas abajo).
-2. Por cada `LOGOPDF` pendiente (de arriba hacia abajo, llevando control en `historial_reciente` para no descargar dos veces la misma fila):
-   1. Haz `clic` en ese `LOGOPDF`.
-   2. Atiende **la casilla** (`CASILLA 1` / `CASILLA 2`; si es casilla normal del portal haz `clic`, si es CAPTCHA anti-bot usa `manual` y continúa tras `F8`).
-   3. Haz `clic` en **Continuar** (`continuar`).
-   4. Al abrirse el visor PDF: `clic` en `impresora` → `clic` en el botón azul `Save` (`guardar`) → en **Save As / Guardar como** usa `accion: "guardar_dialogo"` con nombre descriptivo único dentro de `carpeta_activa` (ej. `PDF_01_<NOMBRE_REAL_TEXTO_2>_{ruc}.pdf`, `PDF_02_...` o incluyendo el nombre/cargo/fecha visible de esa fila).
-   5. Verifica con `verificar_archivo` y **cierra las ventanas/modales abiertas dentro de la pestaña** para volver a la tabla normal de TEXTO 2 y seguir con el siguiente `LOGOPDF`.
-3. Cuando ya estén guardados en la subcarpeta de TEXTO 2 la captura de página, el certificado general y todos los `LOGOPDF` disponibles, avanza a la siguiente fase si fue pedida o devuelve `accion: "fin"` listando la subcarpeta y todos los archivos creados.
-
-## Mapa de Fases 1 a 14 en el Menú principal
-
-| Fase | Plantilla en `plantillas/` | Logo visual | Notas / controles clave |
-|---|---|---|---|
-| Fase 1 | `fase_01_hoja_lista` | Hoja con viñetas naranjas y líneas azules | Información general (`INFORMACION_GENERAL_{ruc}.pdf`) |
-| Fase 2 | `fase_02_dos_personas` | Dos personas (azul y rojo) | **Flujo completo arriba:** subcarpeta por nombre real + `guardar_captura` + `Imprimir certificado` + todos los `LOGOPDF` |
-| Fase 3 | `fase_03_tres_personas` | Tres personas (verde, rojo, azul) | Subcarpeta por nombre real + revisar `LOGOPDF` |
-| Fase 4 | `fase_04_dos_hojas` | Dos hojas blancas superpuestas | **Usa `lupa` y `LOGOPDF`** dentro de subcarpeta propia |
-| Fase 5 | `fase_05_perfiles` | Dos perfiles laterales (amarillo y blanco) | Revisar `LOGOPDF` |
-| Fase 6 | `fase_06_tabla` | Tabla/cuadrícula con cabecera verde | Revisar `LOGOPDF` |
-| Fase 7 | `fase_07_organigrama` | Organigrama jerárquico negro/amarillo | Revisar `LOGOPDF` |
-| Fase 8 | `fase_08_calendario` | Calendario azul | Revisar `LOGOPDF` |
-| Fase 9 | `fase_09_mundo` | Globo terráqueo celeste y verde | Revisar `LOGOPDF` |
-| Fase 10 | `fase_10_visto_verde` | Visto bueno / check verde (`✔`) | Revisar `LOGOPDF` |
-| Fase 11 | `fase_11_menu_pdf` | Icono PDF en el menú principal | Certificados / `LOGOPDF` |
-| Fase 12 | `fase_12_alerta` | Triángulo amarillo de alerta (`!`) | Revisar `LOGOPDF` |
-| Fase 13 | `fase_13_moneda` | Símbolo de dólar verde (`$`) | Revisar `LOGOPDF` |
-| Fase 14 | `fase_14_cuaderno_lapiz` | Cuaderno azul con lápiz amarillo | Revisar `LOGOPDF` |
+- **Fase 0 — Ingreso al sistema por RUC:** Radio `R.U.C.` → escribir 13 dígitos en `INGRESE EL RUC` (sin Enter) → clic en recuadro amarillo (recuperación del último dígito si no sale) → `Consultar` (`manual` si sale CAPTCHA).
+- **Fase 1 (`fase_01_hoja_lista`):** Subcarpeta propia → `guardar_captura` (`scroll_completo: true`) → `Imprimir información / certificado` → guardar `INFORMACION_GENERAL_{ruc}.pdf` → cerrar visor/volver al portal.
+- **Fase 2 (`fase_02_dos_personas` — dos personitas azul y rojo):**
+  1. Subcarpeta propia → `guardar_captura` solo página (`scroll_completo: true`).
+  2. Clic en **Imprimir certificado** (`certificado`) → casilla → `Continuar` → `boton_verde_check` si sale → imprimir/`Save`/`guardar_dialogo` (`CERTIFICADO_{ruc}.pdf`) → cerrar ventanas internas o `volver_pestana_portal`.
+  3. Detectar todos los `LOGOPDF` / `LOGOPDF_rojo` de la tabla y ejecutar el subflujo estándar en cada uno sin repetir (regresando a `SC PORTAL DE INFORMACIÓN` tras cada descarga).
+- **Fase 3 (`fase_03_tres_personas` — tres personitas):**
+  1. Subcarpeta propia → **PRIMERO** descargar **Imprimir certificado** y guardarlo en esa subcarpeta.
+  2. Revisar el contador (`1-15 de 18 filas`), abrir `paginador_selector` y seleccionar la **máxima cantidad numérica** (`20`/`50`/`100`).
+  3. Descargar TODOS los `LOGOPDF` / `LOGOPDF_rojo` uno por uno (paginando con `paginador_siguiente` `>>` si hay más páginas) sin repetir ninguno.
+- **Fase 4 (`fase_04_dos_hojas` — dos hojas, lupas y documentos internos):**
+  1. Subcarpeta propia → comprobar si existe certificado (normalmente **no hay**).
+  2. En la tabla principal, abrir `paginador_selector` y seleccionar la **máxima cantidad numérica** (`50`/`100`).
+  3. Recorrer **cada `lupa`** de arriba hacia abajo (y páginas siguientes con `>>` si hay más):
+     - Clic en `lupa` → casilla → `Continuar` / `boton_verde_check` si sale.
+     - En la ventana modal de detalle que se abre: ejecutar `guardar_captura` (`nombre: "DETALLE_LUPA_01_{ruc}.png"`, `scroll_completo: true`) para guardar toda esa ficha.
+     - Hacer `scroll` hacia abajo hasta la sección **Documentos** → si su tabla interna tiene `paginador_selector`, elegir el **máximo numérico** (`100`).
+     - Descargar **todos** los `LOGOPDF_rojo` / `LOGOPDF` (PDF 1 .. PDF N, volviendo siempre a la pestaña del portal tras cada uno).
+     - Hacer `clic` en **`boton_cerrar` (`❌ Cerrar`)** para cerrar el modal y seguir con la siguiente `lupa` hasta terminar todas.
+- **Fase 5 (`fase_05_perfiles`):** Subcarpeta propia → **solo** `guardar_captura` (`scroll_completo: true`) + botón **Imprimir certificado** (`certificado` → casilla → `Continuar` → imprimir/`guardar_dialogo`).
+- **Fase 6 (`fase_06_tabla`):** Subcarpeta propia → `guardar_captura` → clic en **`exportar_pdf`** (`Exportar a PDF`) y guardar/mover `.pdf` en `carpeta_activa` → clic en **`exportar_excel`** (`Exportar a Excel`) y guardar `.xlsx`/`.xls` (si Chrome lo descargó directo a `Downloads`, usa `mover_archivo` con `{"extension": ".xls,.xlsx", "nombre": "FASE06_EXCEL_{ruc}.xlsx"}`).
+- **Fase 7 (`fase_07_organigrama`):** **Exactamente igual que Fase 6** → subcarpeta propia → `guardar_captura` → **`exportar_pdf`** + **`exportar_excel`** en su subcarpeta.
+- **Fase 8 (`fase_08_calendario` — gran volumen, hasta 200+ PDFs):**
+  1. Subcarpeta propia → `guardar_captura` → bajar al paginador inferior, leer el total de filas y seleccionar el **máximo numérico** en `paginador_selector` (`50`/`100`).
+  2. Descargar sistemáticamente TODOS los `LOGOPDF` / `LOGOPDF_rojo` de la página actual de arriba hacia abajo (usando `scroll` y `probar_plantilla_opencv` si hace falta, y consultando `resumen_guardados` para mantener la numeración `FASE08_PDF_001_...` sin repetir).
+  3. Al acabar una página, pulsar `paginador_siguiente` (`>>`) y repetir hasta completar todas las filas del total.
+- **Fase 9 (`fase_09_mundo`):** Subcarpeta propia → revisar si hay archivos publicados o botones (`Imprimir certificado`, `Exportar a PDF`, `Exportar a Excel`, `LOGOPDF`). Si **no hay** archivos ni botones, sacar `guardar_captura` y pasar enseguida a Fase 10.
+- **Fase 10 (`fase_10_visto_verde`):** Subcarpeta propia → `guardar_captura` → clic en **`generar_certificado`** (`Generar certificado`) → completar casilla / `Continuar` / `boton_verde_check` si salen → imprimir y guardar con `guardar_dialogo` (regresando al portal si abrió pestaña nueva).
+- **Fase 11 (`fase_11_menu_pdf`):** **Igual que Fase 8** → subcarpeta propia → ver cantidad total y elegir el máximo numérico en `paginador_selector` → descargar todos los `LOGOPDF` / `LOGOPDF_rojo` (PDF 1 .. PDF N, paginando con `>>` si hace falta).
+- **Fase 12 (`fase_12_alerta`):** Subcarpeta propia → al clicar `fase_12_alerta` se abre una **nueva página/pestaña** → esperar carga → sacar **solo captura de pantalla** (`guardar_captura`, `scroll_completo: true`) → llamar a **`volver_pestana_portal`** para volver a `PORTAL DE INFORMACIÓN` → pasar a Fase 13.
+- **Fase 13 (`fase_13_moneda`):** **Copia de Fase 11 y Fase 8** → subcarpeta propia → ver cantidad total, elegir máximo numérico en `paginador_selector` y descargar todos los `LOGOPDF` / `LOGOPDF_rojo` (paginando con `>>` si aplica).
+- **Fase 14 (`fase_14_cuaderno_lapiz`):** **Idéntica a Fase 9** → subcarpeta propia → revisar si hay archivos o botones; si no hay, sacar `guardar_captura` y cerrar devolviendo `accion: "fin"` con el resumen de `resumen_guardados`.

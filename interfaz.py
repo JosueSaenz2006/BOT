@@ -787,7 +787,7 @@ class Panel(Navegacion):
         controles.pack(fill="x", pady=(0, px(3)))
         etiqueta(controles, "Pasos máximos", 13, LETRA, True).pack(side="left")
         ttk.Combobox(controles, state="readonly", textvariable=self.limite,
-                     values=("Auto progresivo", "20", "30", "40", "50", "80", "100"),
+                     values=("Auto progresivo", "20", "40", "80", "150", "300", "600", "1000"),
                      font=fuente(12), width=15).pack(side="right")
 
         check(a, "Aumentar límite automáticamente (+10 pasos al avanzar y sube con el tiempo)",

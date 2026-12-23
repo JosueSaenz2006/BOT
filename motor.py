@@ -735,6 +735,69 @@ class Sesion:
             return info["punto"], f"Sobel ajustado {pt}->{info['punto']}"
         return pt, ""
 
+    @staticmethod
+    def _es_pestana_portal(titulo_ventana):
+        t = clave(titulo_ventana or "")
+        return any(k in t for k in ("portal de informacion", "consulta de companias", "supercias"))
+
+    @staticmethod
+    def _es_ventana_navegador(titulo_ventana):
+        t = clave(titulo_ventana or "")
+        return any(k in t for k in ("chrome", "edge", "brave", "opera", "firefox", "microsoft", ".pdf", "visor"))
+
+    def volver_a_pestana_portal(self, catalogo, titulo, titulo_portal_visto=""):
+        """Cierra de forma segura una pestaña extra de PDF/reporte y vuelve a PORTAL DE INFORMACIÓN."""
+        tit_now = win.titulo_ventana(win.activa())
+        if self._es_pestana_portal(tit_now):
+            return True, "Ya estás en la pestaña principal del portal (PORTAL DE INFORMACIÓN)."
+
+        cerrada = False
+        if titulo_portal_visto or self._es_ventana_navegador(tit_now):
+            self.avisar(titulo, f"Cerrando pestaña extra ({tit_now[:36]}) para volver al portal…")
+            self.revisar()
+            win.enviar_tecla("ctrl+w")
+            cerrada = True
+            self.dormir(.28)
+            tit_despues = win.titulo_ventana(win.activa())
+            if self._es_pestana_portal(tit_despues):
+                return True, f"Pestaña extra cerrada ({tit_now[:36]}); regresaste al portal principal."
+
+        # Respaldo visual: buscar la pestaña `pestana_portal_sc` en la barra superior y hacer clic.
+        item_tab = next((it for it in (catalogo or ()) if "pestana_portal_sc" in clave(it["nombre"])), None)
+        if item_tab is not None:
+            f_now, r_now = self.ventana.capturar()
+            entradas = [(item_tab["id"], item_tab["nombre"], "plantillas/", "plantilla", "",
+                         item_tab["imagen"], item_tab["punto"])]
+            dets = vision.escanear_candidatos(f_now, entradas, max_resultados=2, max_por_plantilla=1, cancelar=self.revisar)
+            if dets:
+                pt = dets[0].punto
+                dest = self.ventana.verificar(r_now, pt)
+                win.mover(dest)
+                self.puntero = dest
+                self.dormir(.05)
+                win.clic()
+                self.dormir(.25)
+                tit_click = win.titulo_ventana(win.activa())
+                return True, f"Clic en pestaña SC PORTAL ({tit_click[:45]})."
+
+        tit_fin = win.titulo_ventana(win.activa())
+        if cerrada:
+            return False, f"Se cerró la pestaña extra, ventana actual: «{tit_fin[:55]}»."
+        return False, f"No detecté pestaña extra cerrable (ventana actual: «{tit_fin[:55]}»)."
+
+    def _auto_volver_si_pestana_extra(self, catalogo, titulo, titulo_portal_visto):
+        """Tras guardar un PDF, cierra la pestaña secundaria (ej. Microso...) si no es el portal principal."""
+        if not titulo_portal_visto:
+            return ""
+        self.dormir(.22)
+        tit_post = win.titulo_ventana(win.activa())
+        if not tit_post or self._es_pestana_portal(tit_post):
+            return ""
+        if self._es_ventana_navegador(tit_post):
+            _, msg_v = self.volver_a_pestana_portal(catalogo, titulo, titulo_portal_visto)
+            return " · " + msg_v
+        return ""
+
     def guiar_agente(self, meta, modelo, limite=0, aprender=False, automatico=True,
                      auto_aumentar=True, destino="", rutinas_disponibles=(), skills_activos=None,
                      autodidacta_activo=True, nombres_archivos=""):
@@ -742,7 +805,7 @@ class Sesion:
         activos = sk.seleccionar_relevantes(meta, contexto["destino"], skills_activos)
         progreso = sk.cargar_progreso()
         limite_actual = int(limite) if limite and int(limite) > 0 else progreso.limite_actual
-        techo = max(limite_actual, sk.ESCALONES[-1])
+        techo = max(limite_actual, 2000 if auto_aumentar else sk.ESCALONES[-1])
         nombres_rutinas = [r_.nombre for r_ in rutinas_disponibles]
         mapa_rutinas = {clave(r_.nombre): r_ for r_ in rutinas_disponibles}
         etiquetas_skills = ", ".join(s.slug for s in activos[:3]) or "general"
@@ -761,6 +824,7 @@ class Sesion:
         paso_num = 1
         pasos_ok = 0
         guardados_count = 0
+        titulo_portal_visto = ""
         ultima_firma = None
         repeticiones = 0
         frame_anterior = None
@@ -775,23 +839,27 @@ class Sesion:
                 self.esperar_si_pausado(f"Agente · {paso_num}/{limite_actual}")
                 if paso_num > limite_actual:
                     if auto_aumentar and limite_actual < techo and repeticiones == 0:
-                        limite_actual = min(techo, limite_actual + 10)
+                        limite_actual = min(techo, limite_actual + 25)
                         self.avisar(f"Progresión automática · {limite_actual} pasos",
                                     f"El agente sigue avanzando; límite ampliado automáticamente a {limite_actual} pasos.")
-                        self.dormir(.25)
+                        self.dormir(.2)
                     else:
                         break
                 etiqueta_auto = "+auto" if auto_aumentar else ""
                 titulo = f"Agente · {paso_num}/{limite_actual} {etiqueta_auto}".strip()
                 if paso_num > 1:
                     self.vigilar(automatico)
-                    self.dormir(0.28 if automatico else 0.25)
+                    self.dormir(0.24 if automatico else 0.22)
                 else:
-                    self.dormir(0.28)
+                    self.dormir(0.24)
                 self.esperar_si_pausado(titulo)
 
                 self.vigilar(False)
                 frame, rect = self.ventana.capturar()
+                titulo_activo = win.titulo_ventana(win.activa())
+                contexto["titulo_ventana_activa"] = titulo_activo
+                if self._es_pestana_portal(titulo_activo):
+                    titulo_portal_visto = titulo_activo
                 detecciones = (
                     autodidacta.escanear_pantalla_catalogo(frame, catalogo, cancelar=self.revisar)
                     if catalogo else []
@@ -912,6 +980,8 @@ class Sesion:
                         if ok_g:
                             guardados_count += 1
                             verificado_destino = True
+                            sk.registrar_guardado_en_contexto(contexto, ruta_obj)
+                            obs += self._auto_volver_si_pestana_extra(catalogo, titulo, titulo_portal_visto)
                         else:
                             advertencia = obs
                     except (ValueError, OSError, RuntimeError) as exc:
@@ -934,10 +1004,18 @@ class Sesion:
                             if ok_g:
                                 guardados_count += 1
                                 verificado_destino = True
+                                sk.registrar_guardado_en_contexto(contexto, ruta_obj)
+                                obs += self._auto_volver_si_pestana_extra(catalogo, titulo, titulo_portal_visto)
                             else:
                                 advertencia = obs
                         except (ValueError, OSError, RuntimeError) as exc:
                             obs = f"Error en guardar_en_dialogo: {exc}"
+                            advertencia = obs
+                    elif nombre_sk in ("volver_pestana_portal", "regresar_portal", "cerrar_pestana_pdf", "volver_portal"):
+                        try:
+                            _, obs = self.volver_a_pestana_portal(catalogo, titulo, titulo_portal_visto)
+                        except RuntimeError as exc:
+                            obs = f"Error al volver al portal: {exc}"
                             advertencia = obs
                     elif nombre_sk in ("guardar_captura", "capturar_pagina", "captura_pagina", "screenshot"):
                         try:
@@ -962,6 +1040,7 @@ class Sesion:
                                 ruta_cap, titulo, caja_norm=caja_cap, scroll_completo=sc_bool,
                             )
                             verificado_destino = True
+                            sk.registrar_guardado_en_contexto(contexto, p_cap)
                             obs = (
                                 f"Captura de página guardada en {p_cap} "
                                 f"({cw}×{ch} px, {tramos} tramo(s), {tam_cap:,} bytes)."
@@ -1063,6 +1142,9 @@ class Sesion:
                             res_sk = sk.ejecutar_herramienta(accion.skill, accion.parametros, contexto)
                             obs = res_sk["mensaje"]
                             if nombre_sk in ("verificar_archivo", "comprobar_archivo") and res_sk.get("existe"):
+                                verificado_destino = True
+                            if nombre_sk in ("mover_archivo", "copiar_archivo") and res_sk.get("ruta"):
+                                sk.registrar_guardado_en_contexto(contexto, res_sk["ruta"])
                                 verificado_destino = True
                         except (ValueError, OSError) as exc:
                             obs = f"Error en skill {accion.skill}: {exc}"

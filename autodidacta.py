@@ -228,7 +228,7 @@ def anotar_captura(frame, detecciones):
     return copia
 
 
-def mosaico_flujos(catalogo, filtro_rutina="", max_items=36):
+def mosaico_flujos(catalogo, filtro_rutina="", max_items=48):
     """Crea una hoja de contacto visual 4 columnas con los controles y su punto de clic."""
     filtro = (filtro_rutina or "").strip().casefold()
     if filtro:
@@ -304,7 +304,7 @@ def generar_skill_autodidacta(modelo, rutinas_disponibles, instruccion="", captu
                               cancelar=lambda: None, detener=None):
     """Pide al modelo visual de Colab que analice los flujos e imágenes y redacte un Skill .md."""
     catalogo = construir_catalogo_visual(rutinas_disponibles)
-    mosaico = mosaico_flujos(catalogo, max_items=36)
+    mosaico = mosaico_flujos(catalogo, max_items=48)
     inv = inventario_flujos(rutinas_disponibles, catalogo)
 
     carga = {

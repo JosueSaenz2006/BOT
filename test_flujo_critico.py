@@ -431,6 +431,57 @@ class FlujoCriticoTests(unittest.TestCase):
             self.assertTrue((sub / "CAPTURA_ADMIN_1792500354001.png").is_file())
             self.assertTrue((sub / "CERTIFICADO_ADMIN_1792500354001.pdf").is_file())
 
+    def test_auto_volver_pestana_portal_y_nunca_cerrar_portal(self):
+        sesion = motor.Sesion(lambda *a, **k: None)
+        sesion.ventana = MagicMock()
+
+        # 1) Si ya estamos en PORTAL DE INFORMACIÓN, jamás envía ctrl+w.
+        with patch.object(win, "activa", return_value=100), \
+                patch.object(win, "titulo_ventana", return_value="PORTAL DE INFORMACIÓN _ CONSULTA DE COMPAÑÍAS - Google Chrome"), \
+                patch.object(win, "enviar_tecla") as mock_tecla, \
+                patch.object(sesion, "dormir", return_value=None):
+            ok, msg = sesion.volver_a_pestana_portal([], "Test", "PORTAL DE INFORMACIÓN")
+            self.assertTrue(ok)
+            self.assertIn("principal", msg.lower())
+            mock_tecla.assert_not_called()
+
+        # 2) Si estamos en pestaña secundaria de PDF (Microso...), envía ctrl+w y vuelve al portal.
+        titulos = [
+            "Microsoft Word - documento.pdf - Google Chrome",
+            "PORTAL DE INFORMACIÓN _ CONSULTA DE COMPAÑÍAS - Google Chrome",
+        ]
+        with patch.object(win, "activa", return_value=100), \
+                patch.object(win, "titulo_ventana", side_effect=titulos), \
+                patch.object(win, "enviar_tecla") as mock_tecla, \
+                patch.object(sesion, "dormir", return_value=None):
+            ok, msg = sesion.volver_a_pestana_portal([], "Test", "PORTAL DE INFORMACIÓN")
+            self.assertTrue(ok)
+            mock_tecla.assert_called_once_with("ctrl+w")
+            self.assertIn("portal principal", msg.lower())
+
+    def test_mover_excel_multiextension_y_resumen_guardados(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "DOCS"
+            desc = Path(tmp) / "Downloads"
+            base.mkdir()
+            desc.mkdir()
+            xls = desc / "reporte_tabla.xlsx"
+            xls.write_bytes(b"PK\x03\x04excel-demo")
+
+            ctx = sk.analizar_solicitud("Fase 6 exportar excel", destino_ui=str(base))
+            sk.ejecutar_herramienta("preparar_carpeta", {"subcarpeta": "Fase 6"}, ctx)
+            with patch.object(Path, "home", return_value=Path(tmp)):
+                res = sk.ejecutar_herramienta(
+                    "mover_archivo", {"extension": ".xls,.xlsx", "nombre": "FASE06_EXCEL.xlsx"}, ctx,
+                )
+            self.assertTrue(res["ok"])
+            destino_final = base / "Fase 6" / "FASE06_EXCEL.xlsx"
+            self.assertTrue(destino_final.is_file())
+            sk.registrar_guardado_en_contexto(ctx, destino_final)
+            resumen = sk.resumen_guardados(ctx)
+            self.assertEqual(resumen["Fase 6"]["total"], 1)
+            self.assertEqual(resumen["Fase 6"]["ultimos"], ["FASE06_EXCEL.xlsx"])
+
 
 if __name__ == "__main__":
     unittest.main()

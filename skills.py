@@ -12,7 +12,7 @@ import rutinas as r
 SKILLS_DIR = r.BASE / "skills"
 PLANTILLA_ARCHIVO = r.BASE / "PLANTILLA_SKILL.md"
 PROGRESO_ARCHIVO = r.DATOS / "agente_progreso.json"
-ESCALONES = (20, 30, 40, 50, 65, 80, 100, 120)
+ESCALONES = (20, 40, 80, 150, 300, 600, 1000, 2000)
 BLOQUEADAS = ("c:\\windows", "c:\\program files", "c:\\program files (x86)", "c:\\$recycle.bin")
 RESERVADOS_WINDOWS = {
     "CON", "PRN", "AUX", "NUL",
@@ -361,10 +361,39 @@ def analizar_solicitud(meta, destino_ui="", nombres_ui=""):
         "carpeta_base": carpeta_destino,
         "carpeta_activa": carpeta_destino,
         "nombres_archivos": nombres_archivos,
+        "archivos_guardados": [],
         "origen": origen,
         "rutas": rutas,
         "ruc": ruc,
         "quiere_500": quiere_500,
+    }
+
+
+def registrar_guardado_en_contexto(contexto, ruta):
+    """Lleva un inventario compacto por subcarpeta para tareas largas (hasta 200+ archivos)."""
+    if not isinstance(contexto, dict) or not ruta:
+        return
+    p = Path(ruta)
+    lista = contexto.setdefault("archivos_guardados", [])
+    entrada = {"carpeta": p.parent.name or str(p.parent), "archivo": p.name}
+    if entrada not in lista:
+        lista.append(entrada)
+
+
+def resumen_guardados(contexto):
+    """Devuelve {subcarpeta: {total, ultimos}} para que Colab no pierda la cuenta tras muchos pasos."""
+    if not isinstance(contexto, dict):
+        return {}
+    lista = contexto.get("archivos_guardados") or []
+    if not lista:
+        return {}
+    por_carpeta = {}
+    for item in lista:
+        c = item.get("carpeta") or "raiz"
+        por_carpeta.setdefault(c, []).append(item.get("archivo", ""))
+    return {
+        carpeta: {"total": len(nombres), "ultimos": nombres[-5:]}
+        for carpeta, nombres in por_carpeta.items()
     }
 
 
@@ -543,9 +572,15 @@ def ejecutar_herramienta(nombre, parametros, contexto):
         if not origen_s:
             descargas = Path.home() / "Downloads"
             if descargas.is_dir():
-                patron = params.get("extension", "")
-                archivos = [f for f in descargas.iterdir() if f.is_file()
-                            and (not patron or f.suffix.lower() == patron.lower())]
+                patron_raw = str(params.get("extension") or "").strip()
+                exts = {
+                    (e.strip().lower() if e.strip().startswith(".") else "." + e.strip().lower())
+                    for e in re.split(r"[,;\s]+", patron_raw) if e.strip()
+                }
+                archivos = [
+                    f for f in descargas.iterdir()
+                    if f.is_file() and (not exts or f.suffix.lower() in exts)
+                ]
                 if archivos:
                     origen_s = str(max(archivos, key=lambda f: f.stat().st_mtime))
         if not origen_s:
