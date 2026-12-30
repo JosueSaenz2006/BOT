@@ -14,7 +14,8 @@ import entrenamiento
 import vision
 import asistente
 import portapapeles
-from rutinas import ENTRE_ACCIONES, ENTRE_TECLAS, MAX_PASOS, TECLAS, Paso, Rutina, clave
+from rutinas import (ENTRE_ACCIONES, ENTRE_TECLAS, MAX_PASOS, TECLAS, Paso, Rutina,
+                     clave, nombre_disponible, nombres_guardados)
 import skills as sk
 import windows as win
 
@@ -674,7 +675,8 @@ class Sesion:
                 nombre = propuesta.motivo.strip() or f"Botón {n+1}"
                 muestra = self.muestra(visto, destino, nombre)
                 borrador = (self.aprendida.copia() if self.aprendida else
-                            Rutina("IA · " + " ".join(meta.split())[:55], objetivo=meta))
+                            Rutina(nombre_disponible("IA · " + " ".join(meta.split())[:55], nombres_guardados()),
+                                   objetivo=meta))
                 borrador.pasos.append(muestra)
                 borrador.guardar()
                 self.aprendida = borrador
@@ -714,7 +716,8 @@ class Sesion:
 
     def _registrar_paso_aprendido(self, meta, paso):
         borrador = (self.aprendida.copia() if self.aprendida else
-                    Rutina("Agente · " + " ".join(meta.split())[:52], objetivo=meta))
+                    Rutina(nombre_disponible("Agente · " + " ".join(meta.split())[:52], nombres_guardados()),
+                           objetivo=meta))
         if len(borrador.pasos) < MAX_PASOS:
             borrador.pasos.append(paso)
             borrador.guardar()

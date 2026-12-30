@@ -15,6 +15,7 @@ import numpy as np
 BASE = Path(__file__).resolve().parent
 DATOS = BASE / "datos"
 RECURSOS = BASE / "plantillas"
+NO_RUTINAS = frozenset({"agente_progreso.json", "preferencias.json"})
 TIPOS = {
     "clic": "Clic", "doble_clic": "Doble clic", "clic_derecho": "Clic derecho",
     "arrastrar": "Arrastrar", "aprender": "Enseñar", "punto": "Punto fijo",
@@ -175,6 +176,8 @@ class Rutina:
     pasos: list[Paso] = field(default_factory=list)
     archivo: Path | None = None
     objetivo: str = ""
+    visible_ia: bool = True
+    oculta: bool = False
 
     @staticmethod
     def nueva():
@@ -182,7 +185,10 @@ class Rutina:
 
     def copia(self, nombre=None):
         return Rutina(nombre or self.nombre, [replace(p) for p in self.pasos],
-                      self.archivo if nombre is None else None, self.objetivo if nombre is None else "")
+                      self.archivo if nombre is None else None,
+                      self.objetivo if nombre is None else "",
+                      self.visible_ia,
+                      self.oculta if nombre is None else False)
 
     def validar(self):
         validar_nombre(self.nombre, 80)
@@ -216,8 +222,18 @@ class Rutina:
             if p.tipo == "texto":
                 fila["texto"] = p.texto
             filas.append(fila)
-        texto = json.dumps(dict(version=2, nombre=self.nombre, objetivo=self.objetivo, pasos=filas),
-                           ensure_ascii=False, indent=2)
+        texto = json.dumps(
+            dict(
+                version=2,
+                nombre=self.nombre,
+                objetivo=self.objetivo,
+                visible_ia=bool(self.visible_ia),
+                oculta=bool(self.oculta),
+                pasos=filas,
+            ),
+            ensure_ascii=False,
+            indent=2,
+        )
         # Las parejas de coordenadas ocupan una sola línea sin tocar el texto del usuario.
         return re.sub(r"\[\n\s*(\d+),\s*(\d+)\s*\]", r"[\1, \2]", texto) + "\n"
 
@@ -237,6 +253,11 @@ class Rutina:
         ruta = directorio(DATOS / "papelera") / (uuid4().hex + ".json")
         self.archivo.rename(ruta)
 
+    def eliminar(self):
+        if self.archivo is None or self.archivo.resolve().parent != DATOS:
+            raise ValueError("Solo puedes eliminar rutinas guardadas.")
+        self.archivo.unlink()
+
 
 def desde_texto(texto, archivo=None):
     obj = json.loads(texto)
@@ -244,7 +265,13 @@ def desde_texto(texto, archivo=None):
         raise ValueError("Se requiere un JSON de versión 1 o 2.")
     if not isinstance(obj.get("pasos"), list) or len(obj["pasos"]) > MAX_PASOS:
         raise ValueError("Revisa la lista de pasos.")
-    r = Rutina(obj.get("nombre"), archivo=archivo, objetivo=obj.get("objetivo", ""))
+    r = Rutina(
+        obj.get("nombre"),
+        archivo=archivo,
+        objetivo=obj.get("objetivo", ""),
+        visible_ia=bool(obj.get("visible_ia", True)),
+        oculta=bool(obj.get("oculta", False)),
+    )
     for i, fila in enumerate(obj["pasos"], 1):
         try:
             if not isinstance(fila, dict) or fila.get("tipo") not in TIPOS:
@@ -290,6 +317,90 @@ def cargar(archivo):
 def clave(texto):
     texto = unicodedata.normalize("NFKD", texto).casefold()
     return " ".join("".join(c for c in texto if not unicodedata.combining(c)).split())
+
+
+def nombre_disponible(nombre, ocupados):
+    base = " ".join(str(nombre or "").split())[:70] or "Rutina"
+    usados = {clave(n) for n in ocupados}
+    candidato = base
+    n = 2
+    while clave(candidato) in usados:
+        candidato = f"{base} ({n})"
+        n += 1
+    return candidato
+
+
+def _ruta_preferencias():
+    return DATOS / "preferencias.json"
+
+
+def _leer_preferencias():
+    ruta = _ruta_preferencias()
+    if not ruta.is_file():
+        return {}
+    try:
+        datos = json.loads(ruta.read_text(encoding="utf-8"))
+        return datos if isinstance(datos, dict) else {}
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return {}
+
+
+def _guardar_preferencia(clave_pref, valor):
+    directorio(DATOS)
+    datos = _leer_preferencias()
+    datos[clave_pref] = bool(valor)
+    escribir(_ruta_preferencias(), (json.dumps(datos, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+
+def ejemplo_oculto():
+    return bool(_leer_preferencias().get("ocultar_ejemplo", False))
+
+
+def fijar_ejemplo_oculto(oculto):
+    _guardar_preferencia("ocultar_ejemplo", oculto)
+
+
+def ejemplo_visible_ia():
+    return bool(_leer_preferencias().get("ejemplo_visible_ia", True))
+
+
+def fijar_ejemplo_visible_ia(visible):
+    _guardar_preferencia("ejemplo_visible_ia", visible)
+
+
+def copiar_fases(origen, destino, indices=None, insertar_en=None):
+    """Copia pasos o fases completas de `origen` dentro de un borrador de `destino` sin mutar `origen`."""
+    pasos_origen = list(getattr(origen, "pasos", ()))
+    if indices is None:
+        seleccion = [replace(p) for p in pasos_origen]
+    else:
+        ordenados = sorted({int(i) for i in indices if 0 <= int(i) < len(pasos_origen)})
+        seleccion = [replace(pasos_origen[i]) for i in ordenados]
+    if not seleccion:
+        raise ValueError("Selecciona al menos un paso o fase para copiar.")
+    borrador = destino.copia()
+    if len(borrador.pasos) + len(seleccion) > MAX_PASOS:
+        raise ValueError(f"La rutina destino superaría el máximo de {MAX_PASOS} pasos.")
+    pos = len(borrador.pasos) if insertar_en is None else max(0, min(len(borrador.pasos), int(insertar_en)))
+    borrador.pasos[pos:pos] = seleccion
+    return borrador
+
+
+def nombres_guardados(incluir_ejemplo=True):
+    nombres = []
+    if incluir_ejemplo and not ejemplo_oculto():
+        nombres.append("Consulta por RUC")
+    if DATOS.is_dir() and DATOS.resolve() == DATOS:
+        for ruta in sorted(DATOS.glob("*.json"), key=lambda p: p.name):
+            if ruta.name in NO_RUTINAS:
+                continue
+            try:
+                obj = json.loads(ruta.read_text(encoding="utf-8"))
+                if isinstance(obj, dict) and isinstance(obj.get("nombre"), str):
+                    nombres.append(obj["nombre"])
+            except (OSError, ValueError, json.JSONDecodeError):
+                continue
+    return nombres
 
 
 def catalogo(rutinas):
@@ -344,7 +455,7 @@ def consulta():
         Paso("Selecciona «Save as PDF» y revisa la vista previa. Pulsa F8 con el botón Save visible.", tipo="pausa"),
         ejemplo("Guardar como PDF", "guardar", (19, 13, 90, 51), (65, 39), "guardar"),
         Paso("Elige el nombre y la carpeta y guarda el archivo tú mismo. F8 para finalizar.", tipo="pausa")
-    ])
+    ], visible_ia=ejemplo_visible_ia())
 
 
 def practica():

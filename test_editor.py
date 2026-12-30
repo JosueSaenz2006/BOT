@@ -96,10 +96,160 @@ class Datos(unittest.TestCase):
         self.assertFalse(rutina.archivo.exists())
         self.assertEqual(len(list((self.datos / "papelera").glob("*.json"))), 1)
 
+    def test_eliminar_y_nombre_disponible(self):
+        self.assertEqual(r.nombre_disponible("Agente · Prueba", ["agente · prueba"]), "Agente · Prueba (2)")
+        self.assertEqual(
+            r.nombre_disponible("Agente · Prueba", ["Agente · Prueba", "Agente · Prueba (2)"]),
+            "Agente · Prueba (3)",
+        )
+        largo = "Agente · " + "X" * 80
+        unico = r.nombre_disponible(largo, [largo[:70]])
+        self.assertLessEqual(len(unico), 80)
+        self.assertNotEqual(r.clave(unico), r.clave(largo[:70]))
+
+        rutina = r.Rutina("Temporal")
+        with self.assertRaises(ValueError):
+            rutina.eliminar()
+        rutina.guardar()
+        archivo = rutina.archivo
+        self.assertTrue(archivo.is_file())
+        rutina.eliminar()
+        self.assertFalse(archivo.exists())
+        self.assertFalse((self.datos / "papelera").exists())
+
+        self.assertFalse(r.ejemplo_oculto())
+        r.fijar_ejemplo_oculto(True)
+        self.assertTrue(r.ejemplo_oculto())
+        r.fijar_ejemplo_oculto(False)
+        self.assertFalse(r.ejemplo_oculto())
+
     def test_limite(self):
         with self.assertRaises(ValueError):
             r.Rutina("Demasiados", [r.Paso("Pausa", tipo="pausa")] * 101).guardar()
         self.assertFalse(list(self.datos.glob("*.json")))
+
+    def test_panel_edita_y_elimina_rutinas_agente_duplicadas_y_oculta_ejemplo(self):
+        import tkinter as tk
+        from interfaz import Panel
+
+        (self.datos / "agente_progreso.json").write_text('{"nivel": 1}\n', encoding="utf-8")
+        pasos = [r.Paso("Paso 1", tipo="espera", espera=1.0), r.Paso("Paso 2", tipo="espera", espera=2.0)]
+        a1 = r.Rutina("Agente · Misma meta repetida", list(pasos))
+        a1.guardar()
+        a2 = r.Rutina("Agente · Misma meta repetida", list(pasos))
+        a2.guardar()
+        copia = r.Rutina("Consulta por RUC · copia", list(pasos))
+        copia.guardar()
+
+        root = tk.Tk()
+        try:
+            panel = Panel(root)
+            root.update()
+            nombres = [x.nombre for x in panel.rutinas]
+            # Sin nombres duplicados al cargar, y agente_progreso.json no cuenta como error.
+            self.assertEqual(len(nombres), len({r.clave(n) for n in nombres}))
+            self.assertNotIn("No se pudieron cargar", panel.estado_ui.cget("text"))
+
+            # Editar y quitar un paso de cualquiera de las rutinas del agente debe guardar sin error.
+            idx_a2 = next(i for i, x in enumerate(panel.rutinas) if x.archivo == a2.archivo)
+            panel.elegir(idx_a2)
+            borrador = panel.borrador()
+            borrador.pasos.pop(1)
+            panel.persistir(borrador, 0)
+            self.assertEqual(len(r.cargar(a2.archivo).pasos), 1)
+
+            # Eliminar definitivamente una rutina del agente borra su JSON de datos/.
+            panel.eliminar_rutina()
+            panel._aceptar(None)
+            self.assertFalse(a2.archivo.exists())
+            self.assertFalse(any(x.archivo == a2.archivo for x in panel.rutinas))
+
+            # Ocultar el ejemplo integrado permite renombrar "Consulta por RUC · copia" a "Consulta por RUC".
+            panel.elegir(0)
+            self.assertIsNone(panel.rutina.archivo)
+            panel.ocultar_ejemplo()
+            panel._aceptar(None)
+            self.assertTrue(r.ejemplo_oculto())
+            self.assertTrue(all(x.archivo is not None for x in panel.rutinas))
+
+            idx_copia = next(i for i, x in enumerate(panel.rutinas) if x.archivo == copia.archivo)
+            panel.elegir(idx_copia)
+            b_copia = panel.borrador()
+            b_copia.nombre = "Consulta por RUC"
+            panel.persistir(b_copia, 0)
+            self.assertEqual(r.cargar(copia.archivo).nombre, "Consulta por RUC")
+        finally:
+            panel.soltar.cerrar()
+            root.destroy()
+
+    def test_visibilidad_ia_oculta_y_copiar_fases(self):
+        import tkinter as tk
+        from interfaz import Panel
+        from navegacion import GestorRutinas, CopiarFases
+
+        paso_img = r.practica().pasos[0]
+        r_orig = r.Rutina("Fase Origen", [
+            paso_img,
+            r.Paso("Espera 2s", tipo="espera", espera=2.0),
+            r.Paso("Pausa manual", tipo="pausa"),
+        ], visible_ia=True, oculta=False)
+        r_orig.guardar()
+        r_dest = r.Rutina("Rutina Destino", [r.Paso("Inicio", tipo="espera", espera=1.0)], visible_ia=False)
+        r_dest.guardar()
+
+        # Persistencia de visible_ia y oculta en JSON v2
+        rec_dest = r.cargar(r_dest.archivo)
+        self.assertFalse(rec_dest.visible_ia)
+        self.assertFalse(rec_dest.oculta)
+
+        # Copiar fases (subconjunto y completa) sin mutar origen
+        copiados = r.copiar_fases(r_orig, rec_dest, indices=[0, 2])
+        self.assertEqual(len(copiados.pasos), 3)
+        self.assertEqual(copiados.pasos[1].nombre, paso_img.nombre)
+        self.assertEqual(copiados.pasos[2].nombre, "Pausa manual")
+        copiados.pasos[1].punto = (1, 1)
+        self.assertNotEqual(r_orig.pasos[0].punto, (1, 1))
+
+        root = tk.Tk()
+        try:
+            panel = Panel(root)
+            root.update()
+            # rutinas_para_ia excluye las que tienen visible_ia=False
+            self.assertNotIn("Rutina Destino", [x.nombre for x in panel.rutinas_para_ia()])
+            self.assertIn("Fase Origen", [x.nombre for x in panel.rutinas_para_ia()])
+
+            # GestorRutinas dentro de la misma ventana única
+            gestor = GestorRutinas(panel)
+            root.update()
+            self.assertFalse(any(isinstance(w, tk.Toplevel) for w in root.winfo_children()))
+            idx_o = next(i for i, x in enumerate(panel.rutinas) if x.archivo == r_orig.archivo)
+            gestor.seleccionar_indice(idx_o)
+            gestor.alternar_ia()
+            self.assertFalse(r.cargar(r_orig.archivo).visible_ia)
+            self.assertNotIn("Fase Origen", [x.nombre for x in panel.rutinas_para_ia()])
+
+            gestor.alternar_oculta()
+            self.assertTrue(r.cargar(r_orig.archivo).oculta)
+            self.assertNotIn("Fase Origen", list(panel.lista.cget("values")))
+            gestor.alternar_oculta()
+            self.assertFalse(r.cargar(r_orig.archivo).oculta)
+            panel.volver()
+
+            # CopiarFases copia pasos seleccionados de Fase Origen -> Rutina Destino y la deja visible para IA
+            cp = CopiarFases(panel, origen=r_orig)
+            root.update()
+            self.assertFalse(any(isinstance(w, tk.Toplevel) for w in root.winfo_children()))
+            cp.elegir_destino_rutina(r_dest)
+            cp.seleccionar_todos()
+            cp.dejar_ia.set(True)
+            cp.aplicar()
+            final_dest = r.cargar(r_dest.archivo)
+            self.assertEqual(len(final_dest.pasos), 4)
+            self.assertTrue(final_dest.visible_ia)
+            self.assertIn("Rutina Destino", [x.nombre for x in panel.rutinas_para_ia()])
+        finally:
+            panel.soltar.cerrar()
+            root.destroy()
 
 
 class Aprendizaje(unittest.TestCase):
@@ -199,6 +349,16 @@ class Aprendizaje(unittest.TestCase):
     def test_rechazar_atajos_en_texto(self):
         with self.assertRaises(ValueError), patch.object(win, "enviar"):
             win.escribir_texto("abc\n")
+
+    def test_agente_no_crea_nombres_duplicados(self):
+        paso = r.practica().pasos[0]
+        s1 = motor.Sesion(lambda *_: None)
+        s1._registrar_paso_aprendido("Extrae todos los PDF del RUC 0190345678001", paso)
+        s2 = motor.Sesion(lambda *_: None)
+        s2._registrar_paso_aprendido("Extrae todos los PDF del RUC 0190345678001", paso)
+        self.assertIsNotNone(s1.aprendida)
+        self.assertIsNotNone(s2.aprendida)
+        self.assertNotEqual(r.clave(s1.aprendida.nombre), r.clave(s2.aprendida.nombre))
 
 
 if __name__ == "__main__":

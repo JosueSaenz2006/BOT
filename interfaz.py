@@ -26,7 +26,7 @@ from estilo import (FONDO, PANEL, ALTO, LINEA, LETRA, SUAVE, MENTA, TINTA, AZUL,
                     px, fuente, bloque, etiqueta, boton, campo, check, foto, objetivo, insignia,
                     menu_contextual, abrir_menu)
 from edicion import EditorPaso, EditorJSON, CrearRutina, TransformadorImagen, EditorSkill
-from navegacion import Navegacion
+from navegacion import Navegacion, GestorRutinas, CopiarFases
 
 
 class VistaCompacta:
@@ -143,14 +143,23 @@ class Panel(Navegacion):
         self._arrastre_fila = None
         self._marca_arrastre = None
         self.estilos()
-        self.rutinas = [consulta()]
+        self.rutinas = []
         errores = 0
         if rutinas.DATOS.is_dir() and rutinas.DATOS.resolve() == rutinas.DATOS:
             for ruta in sorted(rutinas.DATOS.glob("*.json"), key=lambda p: p.name):
+                if ruta.name in rutinas.NO_RUTINAS:
+                    continue
                 try:
                     self.rutinas.append(cargar(ruta))
                 except (ValueError, OSError, KeyError, TypeError, AttributeError, cv.error, RecursionError):
                     errores += 1
+        if not rutinas.ejemplo_oculto() or not self.rutinas:
+            self.rutinas.insert(0, consulta())
+        vistos = []
+        for rut in self.rutinas:
+            if clave(rut.nombre) in {clave(n) for n in vistos}:
+                rut.nombre = rutinas.nombre_disponible(rut.nombre, vistos)
+            vistos.append(rut.nombre)
         self.preparar_vistas()
         self.cabecera()
         self.pie()
@@ -243,11 +252,12 @@ class Panel(Navegacion):
         bar = bloque(self.vista, FONDO)
         bar.pack(fill="x", pady=(0, px(18)))
         self.lista = ttk.Combobox(bar, state="readonly", font=fuente(16, True), width=21)
-        self.lista.bind("<<ComboboxSelected>>", lambda _: self.elegir(self.lista.current()))
+        self.lista.bind("<<ComboboxSelected>>", lambda _: self._elegir_desde_combo())
         self.lista.bind("<Button-3>", self.menu_rutina)
         self.lista.pack(side="left")
         boton(bar, "+ Nueva", lambda: CrearRutina(self), tam=13, padx=10).pack(side="left", padx=(px(8), 0))
         boton(bar, "Rutina", self.gestionar_rutina, tam=13, padx=10).pack(side="left", padx=(px(6), 0))
+        boton(bar, "Todas", self.abrir_gestor_rutinas, tam=13, padx=10).pack(side="left", padx=(px(6), 0))
         boton(bar, "{ } JSON", self.editar_json, tam=13, padx=10).pack(side="left", padx=(px(6), 0))
         boton(bar, "✂  500×500", self.abrir_transformador, tam=13, padx=10).pack(side="left", padx=(px(6), 0))
         boton(bar, "●  Grabar", self.grabar_clics, tam=13, padx=12).pack(side="right")
@@ -388,9 +398,28 @@ class Panel(Navegacion):
 
         TransformadorImagen(self, inicial=inicial, recibir=aplicar, modo=modo)
 
+    def rutinas_para_ia(self):
+        return [r for r in self.rutinas if r.visible_ia]
+
+    def _indices_combo(self, actual=None):
+        indices = [i for i, r in enumerate(self.rutinas) if not r.oculta]
+        if not indices:
+            indices = list(range(len(self.rutinas)))
+        if actual is not None and 0 <= actual < len(self.rutinas) and actual not in indices:
+            indices.append(actual)
+        return indices
+
+    def _elegir_desde_combo(self):
+        pos = self.lista.current()
+        mapa = getattr(self, "_mapa_combo", [])
+        if 0 <= pos < len(mapa):
+            self.elegir(mapa[pos])
+
     def elegir(self, idx):
-        self.lista.configure(values=[r.nombre for r in self.rutinas])
-        self.lista.current(idx)
+        idx = min(max(0, idx), len(self.rutinas) - 1)
+        self._mapa_combo = self._indices_combo(idx)
+        self.lista.configure(values=[self.rutinas[i].nombre for i in self._mapa_combo])
+        self.lista.current(self._mapa_combo.index(idx))
         self.rutina = self.rutinas[idx]
         self.auto.set(False)
         self.desde.set(False)
@@ -570,14 +599,84 @@ class Panel(Navegacion):
 
     def menu_rutina(self, event):
         m = menu_contextual(self.root)
+        m.add_command(label="Gestor de todas las rutinas…", command=self.abrir_gestor_rutinas)
+        m.add_command(label="Copiar fases a otra rutina…", command=lambda: self.abrir_copiar_fases(self.rutina))
+        m.add_separator()
         m.add_command(label="Renombrar rutina", command=lambda: self.renombrar(False))
         m.add_command(label="Guardar una copia", command=lambda: self.renombrar(True))
         m.add_command(label="Editar JSON", command=self.editar_json)
+        etiqueta_ia = "Quitar visibilidad para IA" if self.rutina.visible_ia else "Dejar visible para IA"
+        m.add_command(label=etiqueta_ia, command=lambda: self.alternar_visible_ia(self.rutina))
         if self.rutina.archivo:
             m.add_separator()
+            etiqueta_oc = "Mostrar en desplegable" if self.rutina.oculta else "Ocultar del desplegable"
+            m.add_command(label=etiqueta_oc, command=lambda: self.alternar_oculta(self.rutina))
             m.add_command(label="Recargar desde JSON", command=self.recargar)
-            m.add_command(label="Archivar rutina", command=self.archivar)
+            m.add_command(label="Archivar rutina (papelera)", command=self.archivar)
+            m.add_command(label="Eliminar rutina definitivamente", command=self.eliminar_rutina)
+        elif len(self.rutinas) > 1:
+            m.add_separator()
+            m.add_command(label="Ocultar ejemplo integrado", command=self.ocultar_ejemplo)
+        if rutinas.ejemplo_oculto():
+            m.add_separator()
+            m.add_command(label="Mostrar ejemplo «Consulta por RUC»", command=self.restaurar_ejemplo)
         abrir_menu(m, event.x_root, event.y_root)
+
+    def abrir_gestor_rutinas(self):
+        GestorRutinas(self)
+
+    def abrir_copiar_fases(self, origen=None):
+        CopiarFases(self, origen=origen or self.rutina)
+
+    def alternar_visible_ia(self, rut):
+        nuevo = not rut.visible_ia
+        if rut.archivo is None:
+            try:
+                rutinas.fijar_ejemplo_visible_ia(nuevo)
+            except OSError as e:
+                return self.informar("No se pudo guardar la preferencia", str(e)[:320])
+            rut.visible_ia = nuevo
+        else:
+            copia = rut.copia()
+            copia.visible_ia = nuevo
+            try:
+                copia.guardar()
+            except (ValueError, OSError, cv.error) as e:
+                return self.informar("No se guardó el cambio", str(e)[:320])
+            for i, item in enumerate(self.rutinas):
+                if item.archivo == rut.archivo:
+                    self.rutinas[i] = copia
+                    if self.rutina.archivo == rut.archivo:
+                        self.rutina = copia
+                    break
+        self.estado(f"«{rut.nombre}» {'visible para el modelo IA' if nuevo else 'excluida del modelo IA'}.")
+
+    def alternar_oculta(self, rut):
+        if rut.archivo is None:
+            return self.ocultar_ejemplo()
+        nuevo = not rut.oculta
+        copia = rut.copia()
+        copia.oculta = nuevo
+        try:
+            copia.guardar()
+        except (ValueError, OSError, cv.error) as e:
+            return self.informar("No se guardó el cambio", str(e)[:320])
+        actual_idx = 0
+        for i, item in enumerate(self.rutinas):
+            if item.archivo == rut.archivo:
+                self.rutinas[i] = copia
+                if self.rutina.archivo == rut.archivo:
+                    self.rutina = copia
+                    actual_idx = i
+                break
+        if self.rutina.archivo == rut.archivo and nuevo:
+            visibles = [i for i, item in enumerate(self.rutinas) if not item.oculta]
+            self.elegir(visibles[0] if visibles else 0)
+        else:
+            pos = next((i for i, item in enumerate(self.rutinas)
+                        if item is self.rutina or (self.rutina.archivo and item.archivo == self.rutina.archivo)), 0)
+            self.elegir(pos)
+        self.estado(f"«{rut.nombre}» {'oculta del desplegable' if nuevo else 'visible en el desplegable'}.")
 
     def renombrar_paso(self, idx=None):
         if not self.rows:
@@ -651,12 +750,7 @@ class Panel(Navegacion):
             self.informar("No se pudo abrir el JSON", str(e)[:320])
 
     def nombre_unico(self, nombre):
-        ocupados = {clave(r.nombre) for r in self.rutinas}
-        n, base = 2, nombre[:70]
-        while clave(nombre) in ocupados:
-            nombre = f"{base} ({n})"
-            n += 1
-        return nombre
+        return rutinas.nombre_disponible(nombre, [r.nombre for r in self.rutinas])
 
     def borrador(self):
         if self.rutina.archivo:
@@ -728,17 +822,77 @@ class Panel(Navegacion):
         except (ValueError, OSError, TypeError, cv.error, RecursionError) as e:
             self.informar("JSON inválido", str(e)[:320])
 
+    def _quitar_rutina_actual(self, mensaje):
+        pos = next((i for i, item in enumerate(self.rutinas)
+                    if item is self.rutina or (self.rutina.archivo and item.archivo == self.rutina.archivo)), 0)
+        self.rutinas.pop(pos)
+        if not self.rutinas:
+            rutinas.fijar_ejemplo_oculto(False)
+            self.rutinas.append(consulta())
+        visibles = [i for i, r in enumerate(self.rutinas) if not r.oculta]
+        self.elegir(visibles[0] if visibles else 0)
+        self.estado(mensaje)
+
     def archivar(self):
         def confirmar():
             try:
                 self.rutina.archivar()
             except (ValueError, OSError) as e:
                 return self.informar("No se archivó", str(e)[:320])
-            self.rutinas.pop(self.lista.current())
-            self.elegir(0)
-            self.estado("Rutina archivada. Los recortes compartidos se conservan.")
+            self._quitar_rutina_actual("Rutina archivada en datos/papelera. Los recortes compartidos se conservan.")
 
-        self.informar("Archivar rutina", "¿Mover esta rutina a datos/papelera?", confirmar, "Archivar")
+        self.informar("Archivar rutina", f"¿Mover «{self.rutina.nombre}» a datos/papelera?", confirmar, "Archivar")
+
+    def eliminar_rutina(self):
+        if self.rutina.archivo is None:
+            return self.ocultar_ejemplo()
+
+        def confirmar():
+            try:
+                self.rutina.eliminar()
+            except (ValueError, OSError) as e:
+                return self.informar("No se eliminó", str(e)[:320])
+            self._quitar_rutina_actual("Rutina eliminada de datos/. Los recortes compartidos se conservan.")
+
+        self.informar(
+            "Eliminar rutina",
+            f"¿Eliminar definitivamente «{self.rutina.nombre}»?\nSe borrará su archivo JSON de datos/.",
+            confirmar,
+            "Eliminar",
+        )
+
+    def ocultar_ejemplo(self):
+        if self.rutina.archivo is not None:
+            return
+        if len(self.rutinas) <= 1:
+            return self.informar("Ejemplo integrado", "Crea o conserva al menos otra rutina antes de ocultar este ejemplo.")
+
+        def confirmar():
+            try:
+                rutinas.fijar_ejemplo_oculto(True)
+            except OSError as e:
+                return self.informar("No se pudo guardar la preferencia", str(e)[:320])
+            self._quitar_rutina_actual("Ejemplo «Consulta por RUC» oculto. Puedes restaurarlo desde el menú Rutina.")
+
+        self.informar(
+            "Ocultar ejemplo integrado",
+            "¿Quitar el ejemplo integrado «Consulta por RUC» de la lista?\nPodrás volver a mostrarlo cuando quieras desde el menú Rutina.",
+            confirmar,
+            "Ocultar",
+        )
+
+    def restaurar_ejemplo(self):
+        if not any(r.archivo is None for r in self.rutinas):
+            ejemplo_base = consulta()
+            if clave(ejemplo_base.nombre) in {clave(r.nombre) for r in self.rutinas}:
+                ejemplo_base.nombre = self.nombre_unico(ejemplo_base.nombre + " · ejemplo")
+            self.rutinas.insert(0, ejemplo_base)
+        try:
+            rutinas.fijar_ejemplo_oculto(False)
+        except OSError as e:
+            return self.informar("No se pudo guardar la preferencia", str(e)[:320])
+        self.elegir(0)
+        self.estado("Ejemplo integrado restaurado en la lista.")
 
     def recibir_archivos(self, rutas):
         if self.sesion or not rutas:
@@ -1043,7 +1197,7 @@ class Panel(Navegacion):
             self.generando_skill = True
             self.estado("Colab está analizando tus flujos e imágenes para redactar un Skill…", MENTA)
             modelo_elegido = self.modelo_colab.get().strip() or self.servidor.modelo
-            rutinas_snap = list(self.rutinas)
+            rutinas_snap = self.rutinas_para_ia()
 
             def tarea():
                 try:
@@ -1147,7 +1301,7 @@ class Panel(Navegacion):
         # Regla sin atajos: si el usuario autorizó Colab, siempre se ejecuta el agente multimodal en Colab.
         if not self.consentir.get():
             try:
-                conocida = recordar(meta, self.rutinas)
+                conocida = recordar(meta, self.rutinas_para_ia())
             except ValueError as exc:
                 return self.estado(str(exc), ORO)
             if conocida is not None:
@@ -1179,7 +1333,7 @@ class Panel(Navegacion):
             auto_aumentar=self.agente_progresivo.get(),
             destino=destino,
             nombres_archivos=self.nombres_agente.get().strip(),
-            rutinas_disponibles=list(self.rutinas),
+            rutinas_disponibles=self.rutinas_para_ia(),
             skills_activos=list(self.skills),
             autodidacta_activo=self.agente_autodidacta.get(),
             escritorio=self.agente_escritorio.get(),
