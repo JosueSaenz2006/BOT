@@ -177,7 +177,11 @@ def interpretar_agente(texto, ancho, alto):
     return AccionAgente(acc, p1, p2, txt, tecla, delta, segundos, skill, parametros, motivo, control_opencv)
 
 
-def _codificar_jpeg(frame, max_dim=1024, calidad=80):
+JPEG_PRINCIPAL_MAX_DIM = 1280
+JPEG_PRINCIPAL_CALIDAD = 85
+
+
+def _codificar_jpeg(frame, max_dim=JPEG_PRINCIPAL_MAX_DIM, calidad=JPEG_PRINCIPAL_CALIDAD):
     h, w = frame.shape[:2]
     escala = min(1.0, max_dim / max(h, w))
     img = cv.resize(frame, None, fx=escala, fy=escala, interpolation=cv.INTER_AREA) if escala < 1 else frame
@@ -187,8 +191,8 @@ def _codificar_jpeg(frame, max_dim=1024, calidad=80):
     return base64.b64encode(buf.tobytes()).decode("ascii")
 
 
-def _codificar_png(frame, max_dim=1024):
-    return _codificar_jpeg(frame, max_dim=max_dim, calidad=80)
+def _codificar_png(frame, max_dim=JPEG_PRINCIPAL_MAX_DIM):
+    return _codificar_jpeg(frame, max_dim=max_dim, calidad=JPEG_PRINCIPAL_CALIDAD)
 
 
 def solicitud_agente(frame, meta, modelo, historial, skills_activos, contexto,
@@ -225,7 +229,7 @@ def solicitud_agente(frame, meta, modelo, historial, skills_activos, contexto,
     sistema = REGLAS_AGENTE + "\n\n## Skills activos para esta tarea\n" + sk.resumen_skills_prompt(skills_activos)
     contenido = [
         {"type": "text", "text": json.dumps(payload, ensure_ascii=False)},
-        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _codificar_jpeg(frame, 1024, 80)}},
+        {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + _codificar_jpeg(frame, JPEG_PRINCIPAL_MAX_DIM, JPEG_PRINCIPAL_CALIDAD)}},
     ]
     for img_extra in imagenes_extra or ():
         if img_extra is not None:

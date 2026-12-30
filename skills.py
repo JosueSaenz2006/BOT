@@ -13,6 +13,7 @@ SKILLS_DIR = r.BASE / "skills"
 PLANTILLA_ARCHIVO = r.BASE / "PLANTILLA_SKILL.md"
 PROGRESO_ARCHIVO = r.DATOS / "agente_progreso.json"
 ESCALONES = (20, 40, 80, 150, 300, 600, 1000, 2000)
+SKILL_RUC_SLUG = "ingreso-ruc-autocompletado"
 BLOQUEADAS = ("c:\\windows", "c:\\program files", "c:\\program files (x86)", "c:\\$recycle.bin")
 RESERVADOS_WINDOWS = {
     "CON", "PRN", "AUX", "NUL",
@@ -323,6 +324,11 @@ def sanitizar_nombre_archivo(nombre, extension_defecto=".pdf"):
     return texto[:140]
 
 
+def _extraer_ruc(texto):
+    m = re.search(r"\b(\d{13})\b", texto or "")
+    return m.group(1) if m else ""
+
+
 def analizar_solicitud(meta, destino_ui="", nombres_ui=""):
     """Extrae ruta destino, carpeta, nombres esperados, origen, RUC e intención 500×500."""
     rutas = extraer_rutas(meta)
@@ -340,8 +346,7 @@ def analizar_solicitud(meta, destino_ui="", nombres_ui=""):
     for ruta in rutas:
         if ruta != destino and not origen:
             origen = ruta
-    ruc_m = re.search(r"\b(\d{13})\b", meta or "")
-    ruc = ruc_m.group(1) if ruc_m else ""
+    ruc = _extraer_ruc(meta)
     texto_k = r.clave(meta or "")
     quiere_500 = any(p in texto_k for p in ("500", "1mb", "1 mb", "recort", "transform"))
 
@@ -483,6 +488,7 @@ def resolver_ruta_guardado(contexto, sugerido="", indice=0, extension_defecto=".
 def seleccionar_relevantes(meta, destino="", todos=None, maximo=4):
     activos = [s for s in (cargar_todos() if todos is None else todos) if s.activo]
     texto = r.clave(f"{meta} {destino}")
+    tiene_ruc = bool(_extraer_ruc(meta))
     puntuados = []
     for sk in activos:
         score = 0
@@ -496,10 +502,11 @@ def seleccionar_relevantes(meta, destino="", todos=None, maximo=4):
             score += 1
         if sk.slug == "autoaprendizaje":
             score += 1
-        if score > 0:
-            puntuados.append((score, sk))
-    puntuados.sort(key=lambda par: (-par[0], par[1].slug))
-    elegidos = [sk for _, sk in puntuados[:maximo]]
+        prioritario = tiene_ruc and sk.slug == SKILL_RUC_SLUG
+        if score > 0 or prioritario:
+            puntuados.append((1 if prioritario else 0, score, sk))
+    puntuados.sort(key=lambda par: (-par[0], -par[1], par[2].slug))
+    elegidos = [sk for _, _, sk in puntuados[:maximo]]
     return elegidos or activos[:2]
 
 

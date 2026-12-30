@@ -81,6 +81,37 @@ class SkillsYRutas(unittest.TestCase):
         sk.eliminar_skill(propio)
         self.assertFalse(propio.archivo.exists())
 
+    def test_seleccionar_relevantes_prioriza_ruc_13_digitos(self):
+        skills_prueba = [
+            sk.Skill("guardar-archivo", "Guardar", "", ["guardar", "pdf", "carpeta", "archivo", "exportar"], "1. Guarda"),
+            sk.Skill("fases-menu-logos-pdf", "Fases", "", ["fases", "pdf", "logo", "tabla", "menu"], "1. Fases"),
+            sk.Skill("flujos-lectura-continuacion", "Flujos", "", ["extrae", "pdf", "tabla", "todo", "carpeta"], "1. Flujos"),
+            sk.Skill("navegacion-windows", "Windows", "", ["carpeta", "archivo", "ventana", "guardar"], "1. Win"),
+            sk.Skill("autoaprendizaje", "Auto", "", ["extrae", "todo", "pdf", "fases", "archivo"], "1. Auto"),
+            sk.Skill("ingreso-ruc-autocompletado", "Ingreso RUC", "", ["amarillo"], "1. Ingresa RUC"),
+        ]
+        meta_con_ruc = (
+            "Extrae todo en fases del menu y tabla, exportar pdf y guardar archivo "
+            "en carpeta ventana para 0190345678001"
+        )
+        elegidos = sk.seleccionar_relevantes(meta_con_ruc, r"C:\Salida", skills_prueba, maximo=4)
+        self.assertEqual(len(elegidos), 4)
+        self.assertEqual(elegidos[0].slug, "ingreso-ruc-autocompletado")
+
+        # Si el skill está desactivado, no debe incluirse.
+        skills_inactivo = [
+            sk.Skill(s.slug, s.nombre, s.descripcion, list(s.palabras_clave), s.instrucciones,
+                     activo=(s.slug != "ingreso-ruc-autocompletado"))
+            for s in skills_prueba
+        ]
+        elegidos_inactivo = sk.seleccionar_relevantes(meta_con_ruc, r"C:\Salida", skills_inactivo, maximo=4)
+        self.assertNotIn("ingreso-ruc-autocompletado", [s.slug for s in elegidos_inactivo])
+
+        # Sin RUC de 13 dígitos (solo 12 dígitos), no debe desplazar skills con mayor coincidencia.
+        meta_sin_ruc = meta_con_ruc.replace("0190345678001", "019034567800")
+        elegidos_sin = sk.seleccionar_relevantes(meta_sin_ruc, r"C:\Salida", skills_prueba, maximo=4)
+        self.assertNotIn("ingreso-ruc-autocompletado", [s.slug for s in elegidos_sin])
+
     def test_herramientas_locales_y_skill_directo_500(self):
         orig = foto_sintetica(self.tmp / "ana.jpg")
         dest_dir = self.tmp / "salida_carpeta"
@@ -147,6 +178,36 @@ class AgenteMultipaso(unittest.TestCase):
                                       sk.cargar_todos()[:2], {"destino": r"C:\Temp"}, ["Consulta por RUC"], 1, 20)
         self.assertTrue(req["stream"])
         self.assertIn("Skills activos", req["messages"][0]["content"])
+
+    def test_solicitud_agente_codifica_jpeg_principal_1280_q85(self):
+        import base64
+        import cv2 as cv
+
+        rng = np.random.default_rng(7)
+        frame = rng.integers(0, 256, (1080, 1920, 3), dtype=np.uint8)
+        extra = rng.integers(0, 256, (1080, 1920, 3), dtype=np.uint8)
+        req = agente.solicitud_agente(
+            frame, "Ingresa RUC 0190345678001", "qwen", [], [], {}, [], 1, 20,
+            imagenes_extra=[extra],
+        )
+        contenido = req["messages"][1]["content"]
+        prefijo = "data:image/jpeg;base64,"
+        url_principal = contenido[1]["image_url"]["url"]
+        self.assertTrue(url_principal.startswith(prefijo))
+        raw_principal = base64.b64decode(url_principal[len(prefijo):])
+        dec_principal = cv.imdecode(np.frombuffer(raw_principal, np.uint8), cv.IMREAD_COLOR)
+        self.assertEqual(dec_principal.shape[:2], (720, 1280))
+
+        esperado_img = cv.resize(frame, (1280, 720), interpolation=cv.INTER_AREA)
+        ok_85, buf_85 = cv.imencode(".jpg", esperado_img, [int(cv.IMWRITE_JPEG_QUALITY), 85])
+        self.assertTrue(ok_85)
+        self.assertEqual(raw_principal, buf_85.tobytes())
+
+        # Las imágenes extra (mosaico) conservan el límite de 1024 px.
+        url_extra = contenido[2]["image_url"]["url"]
+        raw_extra = base64.b64decode(url_extra[len(prefijo):])
+        dec_extra = cv.imdecode(np.frombuffer(raw_extra, np.uint8), cv.IMREAD_COLOR)
+        self.assertEqual(max(dec_extra.shape[:2]), 1024)
 
     def test_agente_supera_20_pasos_automaticamente_y_continua_tras_manual(self):
         # Simular una tarea larga de 24 pasos: empieza en límite 20 y se amplía automáticamente a 30.
