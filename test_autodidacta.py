@@ -111,6 +111,32 @@ class AutodidactaYModelos(unittest.TestCase):
         self.assertEqual(anotada.shape, escena.shape)
         self.assertFalse(np.array_equal(anotada, escena))
 
+    def test_escaneo_catalogo_respeta_tiempo_max_en_catalogo_grande(self):
+        import time
+        b1 = _boton_sintetico("RUC", (175, 95, 30))
+        escena = np.full((600, 900, 3), 240, dtype=np.uint8)
+        escena[90:132, 110:230] = b1
+        cat = [
+            {
+                "id": "F1", "firma": "1", "nombre": "campo_ruc", "imagen": b1,
+                "punto": (60, 21), "tipo_paso": "plantilla",
+                "apariciones": [{"rutina": "plantillas/", "paso": 0, "total": 0, "tipo": "plantilla", "siguiente": ""}],
+            },
+            *[
+                {
+                    "id": f"F{i}", "firma": str(i), "nombre": f"Ctrl {i}",
+                    "imagen": _boton_sintetico(f"B{i}", ((i * 29) % 200, (i * 53) % 200, (i * 71) % 200)),
+                    "punto": (60, 21), "tipo_paso": "clic", "apariciones": [],
+                }
+                for i in range(2, 120)
+            ],
+        ]
+        t0 = time.monotonic()
+        dets = autodidacta.escanear_pantalla_catalogo(escena, cat, tiempo_max=0.6)
+        dt = time.monotonic() - t0
+        self.assertLess(dt, 2.0)
+        self.assertTrue(any(d.id_plantilla == "F1" for d in dets))
+
     def test_guiar_agente_usa_control_opencv_y_envia_mosaico(self):
         b1 = _boton_sintetico("SIG", (170, 95, 25))
         rut = r.Rutina("Demo flujo", [r.Paso("Siguiente", b1, (40, 20), tipo="clic")])

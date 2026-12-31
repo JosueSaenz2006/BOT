@@ -918,6 +918,7 @@ class Sesion:
                 self.esperar_si_pausado(titulo)
 
                 self.vigilar(False)
+                self.avisar(titulo, "Capturando y escaneando controles con OpenCV…")
                 frame, rect = self.ventana.capturar()
                 titulo_activo = win.titulo_ventana(win.activa())
                 contexto["titulo_ventana_activa"] = titulo_activo

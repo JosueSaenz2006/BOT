@@ -135,10 +135,20 @@ def _etiqueta_origen(item):
     return ap["rutina"]
 
 
-def escanear_pantalla_catalogo(frame, catalogo, cancelar=lambda: None):
-    """Adapta el catálogo visual al escáner OpenCV multiescala + Sobel."""
-    entradas = []
+def escanear_pantalla_catalogo(frame, catalogo, cancelar=lambda: None,
+                               max_plantillas=80, tiempo_max=2.5):
+    """Adapta el catálogo visual al escáner OpenCV priorizando plantillas y flujos principales en ≤ 2.5 s."""
+    plantillas = []
+    rutinas_items = []
     for item in catalogo:
+        es_plantilla = (
+            item.get("tipo_paso") == "plantilla"
+            or any(ap.get("rutina") == "plantillas/" for ap in (item.get("apariciones") or ()))
+        )
+        (plantillas if es_plantilla else rutinas_items).append(item)
+    priorizados = (plantillas + rutinas_items)[:max_plantillas] if max_plantillas else (plantillas + rutinas_items)
+    entradas = []
+    for item in priorizados:
         siguiente = item["apariciones"][0]["siguiente"] if item["apariciones"] else ""
         entradas.append((
             item["id"],
@@ -149,7 +159,7 @@ def escanear_pantalla_catalogo(frame, catalogo, cancelar=lambda: None):
             item["imagen"],
             item["punto"],
         ))
-    return vision.escanear_candidatos(frame, entradas, cancelar=cancelar)
+    return vision.escanear_candidatos(frame, entradas, cancelar=cancelar, tiempo_max=tiempo_max)
 
 
 def detecciones_json(detecciones, ancho, alto):

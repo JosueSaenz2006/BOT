@@ -2,6 +2,7 @@
 import os
 from dataclasses import dataclass
 from pathlib import Path
+import time
 
 os.environ["OPENCV_OPENCL_CACHE_DIR"] = str(Path(__file__).resolve().parent / ".ocl")
 import cv2 as cv
@@ -137,29 +138,45 @@ class DeteccionOpenCV:
 
 def escanear_candidatos(frame, entradas_catalogo, escalas=(1.0, 0.9, 1.1, 0.8, 1.25),
                         umbral_corr=0.78, umbral_final=0.82, max_resultados=45,
-                        max_por_plantilla=15, cancelar=lambda: None):
-    """Escanea múltiples plantillas e instancias con salida rápida en escala 1.0, Sobel y color."""
+                        max_por_plantilla=15, cancelar=lambda: None, tiempo_max=None):
+    """Escanea múltiples plantillas e instancias por niveles de escala con límite de tiempo opcional."""
     if not entradas_catalogo:
         return []
     alto, ancho = frame.shape[:2]
     fondo = gris(frame).get()
-    hallazgos = []
+    limite_t = (time.monotonic() + float(tiempo_max)) if tiempo_max else None
     nivel1 = tuple(s for s in escalas if s == 1.0)
     nivel2 = tuple(s for s in escalas if s in (0.9, 1.1))
     nivel3 = tuple(s for s in escalas if s not in (1.0, 0.9, 1.1))
     niveles = tuple((g, idx > 0) for idx, g in enumerate((nivel1, nivel2, nivel3)) if g)
+
+    validos = []
     for item in entradas_catalogo:
         cancelar()
-        id_plantilla, nombre, origen, tipo_paso, siguiente_paso, plantilla_bgr, punto_rel = item
+        plantilla_bgr = item[5]
         if plantilla_bgr is None or sin_detalle(plantilla_bgr):
             continue
-        h, w = plantilla_bgr.shape[:2]
-        candidatos_item = []
-        for grupo, permitir_salida in niveles:
-            if permitir_salida and any(c[0] >= 0.88 for c in candidatos_item):
+        validos.append(item)
+
+    candidatos_por_item = [[] for _ in validos]
+    agotado = False
+    for grupo, permitir_salida in niveles:
+        if agotado:
+            break
+        for idx_item, item in enumerate(validos):
+            cancelar()
+            if limite_t is not None and time.monotonic() >= limite_t:
+                agotado = True
                 break
+            if permitir_salida and any(c[0] >= 0.88 for c in candidatos_por_item[idx_item]):
+                continue
+            _, _, _, _, _, plantilla_bgr, punto_rel = item
+            h, w = plantilla_bgr.shape[:2]
             for escala in grupo:
                 cancelar()
+                if limite_t is not None and time.monotonic() >= limite_t:
+                    agotado = True
+                    break
                 tw, th = round(w * escala), round(h * escala)
                 if tw > ancho or th > alto or min(tw, th) < 7:
                     continue
@@ -178,7 +195,15 @@ def escanear_candidatos(frame, entradas_catalogo, escalas=(1.0, 0.9, 1.1, 0.8, 1
                     if bordes >= .66 and error < 34 and valor >= umbral_final:
                         px = x + min(tw - 1, round(punto_rel[0] * tw / w))
                         py = y + min(th - 1, round(punto_rel[1] * th / h))
-                        candidatos_item.append((valor, bordes, error, (px, py), (x, y, tw, th)))
+                        candidatos_por_item[idx_item].append((valor, bordes, error, (px, py), (x, y, tw, th)))
+            if agotado:
+                break
+
+    hallazgos = []
+    for item, candidatos_item in zip(validos, candidatos_por_item):
+        if not candidatos_item:
+            continue
+        id_plantilla, nombre, origen, tipo_paso, siguiente_paso, _, _ = item
         candidatos_item.sort(key=lambda t: -t[0])
         aceptados_item = []
         for valor, bordes, error, pt, caja in candidatos_item:

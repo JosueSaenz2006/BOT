@@ -41,7 +41,7 @@ class VistaCompacta:
             root.state("normal")
             root.update_idletasks()
         self.geometria = root.geometry()
-        self.ancho, self.alto = px(610), px(202)
+        self.ancho, self.alto = px(680), px(208)
         root.minsize(self.ancho, self.alto)
         root.title("Vision Bot   ·   Sesión en curso")
         root.attributes("-topmost", True)
@@ -50,9 +50,11 @@ class VistaCompacta:
         cuerpo.pack(fill="both", expand=True, padx=px(8), pady=px(8))
         pie = bloque(cuerpo)
         pie.pack(side="bottom", fill="x", padx=px(14), pady=(0, px(9)))
-        boton(pie, "⏹ Finalizar · F12", panel.cancelar, tam=12, padx=10, pady=5).pack(side="right")
-        self.btn_pausa = boton(pie, "⏸ Pausar · F10", panel.pausar_reanudar, tam=12, padx=10, pady=5)
+        boton(pie, "Finalizar · F12", panel.cancelar, tam=12, padx=10, pady=5).pack(side="right")
+        self.btn_pausa = boton(pie, "Pausar · F10", panel.pausar_reanudar, tam=12, padx=10, pady=5)
         self.btn_pausa.pack(side="right", padx=(0, px(6)))
+        self.btn_iniciar = boton(pie, "▶ Iniciar · F8", panel.iniciar_confirmar, True, tam=12, padx=11, pady=5)
+        self.btn_iniciar.pack(side="right", padx=(0, px(6)))
         self.posicion = etiqueta(pie, "", 12, SUAVE, anchor="w")
         self.posicion.pack(side="left", fill="x", expand=True)
         self.img = tk.Canvas(cuerpo, width=px(195), height=px(100), bg=FONDO, highlightthickness=0)
@@ -80,8 +82,15 @@ class VistaCompacta:
                 self.posicion.config(text="F8 Iniciar · F10 Pausar · F12 Finalizar")
         if hasattr(self, "btn_pausa"):
             self.btn_pausa.config(
-                text="▶ Reanudar · F8" if "pausa" in titulo.lower() else "⏸ Pausar · F10"
+                text="Reanudar · F10" if "pausa" in titulo.lower() else "Pausar · F10"
             )
+        if hasattr(self, "btn_iniciar"):
+            if "pausa" in titulo.lower():
+                self.btn_iniciar.config(text="▶ Reanudar · F8")
+            elif detalle is not None:
+                self.btn_iniciar.config(text="▶ Confirmar · F8")
+            else:
+                self.btn_iniciar.config(text="▶ Iniciar · F8")
         if len(titulo) > 36:
             mensaje = mensaje + "  " + titulo[:70]
             titulo = "Revisa la propuesta"
@@ -1728,6 +1737,13 @@ class Panel(Navegacion):
         except Empty:
             pass
         self._tick = self.root.after(45, self.actualizar)
+
+    def iniciar_confirmar(self):
+        if not self.sesion:
+            return
+        if self.sesion.teclas.pausa.is_set():
+            self.sesion.teclas.pausa.clear()
+        self.sesion.teclas.aceptar.set()
 
     def pausar_reanudar(self):
         if not self.sesion:
