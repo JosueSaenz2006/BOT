@@ -624,6 +624,9 @@ class Controles:
         self.corregir = threading.Event()
         self.clics = Queue()
         self.grabando = False
+        # Aprende también de clics inyectados por otros agentes (SendInput / mouse_event):
+        # ChatGPT/Claude computer use locales, AutoHotkey, Power Automate, etc.
+        self.grabar_inyectados = True
         self.vigilando = False
         self.modo_pausa = False
         self.error = ""
@@ -653,15 +656,21 @@ class Controles:
                 # MSLLHOOKSTRUCT comienza con POINT, mouseData y flags.
                 pos = w.POINT.from_address(lp)
                 flags = w.DWORD.from_address(lp + 12).value
-                if not flags & 1:
-                    if self.vigilando:
-                        if self.modo_pausa:
-                            if wp in (0x201, 0x204, 0x207):
-                                self.pausa.set()
-                        else:
-                            self.fin.set()
-                    if self.grabando and wp == 0x201:
-                        self.clics.put((time.monotonic(), pos.x, pos.y, activa(), sobre(pos.x, pos.y)))
+                inyectado = bool(flags & 0x3)  # LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED
+                if not inyectado and self.vigilando:
+                    if self.modo_pausa:
+                        if wp in (0x201, 0x204, 0x207):
+                            self.pausa.set()
+                    else:
+                        self.fin.set()
+                # Durante la grabación Vision Bot no inyecta clics propios, así que todo clic
+                # inyectado proviene de otro agente o automatizador y también se aprende.
+                if (self.grabando and wp in (0x201, 0x204)
+                        and (not inyectado or self.grabar_inyectados)):
+                    tipo_ev = "clic_derecho" if wp == 0x204 else "clic"
+                    origen = "agente" if inyectado else "usuario"
+                    self.clics.put((time.monotonic(), pos.x, pos.y, activa(), sobre(pos.x, pos.y),
+                                    tipo_ev, origen))
             return u.CallNextHookEx(None, n, wp, lp)
 
         @HOOK

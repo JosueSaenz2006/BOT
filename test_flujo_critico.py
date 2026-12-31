@@ -482,6 +482,99 @@ class FlujoCriticoTests(unittest.TestCase):
             self.assertEqual(resumen["Fase 6"]["total"], 1)
             self.assertEqual(resumen["Fase 6"]["ultimos"], ["FASE06_EXCEL.xlsx"])
 
+    def test_grabar_serie_compleja_doble_clic_y_clic_derecho(self):
+        import time
+        import rutinas as r_mod
+        frame = np.full((300, 400, 3), (242, 242, 242), dtype=np.uint8)
+        cv.rectangle(frame, (80, 70), (140, 120), (35, 110, 210), -1)
+        cv.rectangle(frame, (220, 140), (290, 190), (40, 160, 80), -1)
+
+        ses = motor.Sesion(lambda *_: None)
+        ses.ventana = MagicMock(hwnd=7, escritorio=True)
+        ses.ventana.capturar.return_value = (frame, (0, 0, 400, 300))
+        eventos_enviados = {"ok": False}
+
+        def avisar_hook(titulo, *args):
+            if titulo.startswith("Grabando · 0") and not eventos_enviados["ok"]:
+                eventos_enviados["ok"] = True
+                ahora = time.monotonic()
+                # Dos clics rápidos en el mismo punto -> se fusionan en Doble clic 1
+                ses.teclas.clics.put((ahora - 0.12, 110, 95, 7, 7, "clic"))
+                ses.teclas.clics.put((ahora - 0.02, 112, 96, 7, 7, "clic"))
+                # Clic derecho en otro control -> Clic derecho 2
+                # Clic derecho inyectado por otro agente (SendInput) -> Clic derecho agente 2
+                ses.teclas.clics.put((ahora - 0.01, 255, 165, 7, 7, "clic_derecho", "agente"))
+                ses.teclas.guardar.set()
+
+        ses.avisar = avisar_hook
+        with tempfile.TemporaryDirectory(dir=r_mod.BASE) as tmp, \
+                patch.object(r_mod, "DATOS", Path(tmp)), \
+                patch.object(win, "activa", return_value=7):
+            rut = ses.grabar()
+            self.assertEqual(len(rut.pasos), 2)
+            self.assertEqual(rut.pasos[0].tipo, "doble_clic")
+            self.assertIn("Doble clic", rut.pasos[0].nombre)
+            self.assertEqual(rut.pasos[1].tipo, "clic_derecho")
+            self.assertIn("Clic derecho agente", rut.pasos[1].nombre)
+
+    def test_nutricion_flujos_por_titulo_riqueza_y_prompt_maestro(self):
+        from rutinas import Rutina, Paso
+        import autodidacta
+
+        img = np.zeros((18, 18, 3), dtype=np.uint8)
+        r_corta = Rutina("Prueba suelta", [Paso("Pausa", tipo="pausa")])
+        r_rica = Rutina(
+            "Fase 3 Accionistas completa",
+            [
+                Paso("Logo Fase 3", img, (9, 9), "clic"),
+                Paso("Imprimir certificado", img, (9, 9), "clic"),
+                Paso("Selector paginador", img, (9, 9), "clic"),
+                Paso("Escribir ruta", tipo="escribir", texto="CERT.pdf"),
+                Paso("Confirmar enter", tipo="tecla", texto="enter"),
+            ],
+            objetivo="Descargar certificado y todos los PDFs de accionistas en Fase 3",
+        )
+        r_otra = Rutina(
+            "Fase 8 Actas junta",
+            [Paso("Logo Fase 8", img, (9, 9), "clic"), Paso("PDF fila", img, (9, 9), "clic")],
+        )
+
+        ranking = autodidacta.puntuar_flujos_para_meta(
+            [r_corta, r_otra, r_rica], "Necesito descargar los PDFs de Fase 3 Accionistas",
+        )
+        self.assertEqual(ranking[0]["titulo"], "Fase 3 Accionistas completa")
+        self.assertGreater(ranking[0]["score_titulo"], 0)
+        self.assertGreater(ranking[0]["riqueza"], ranking[1]["riqueza"])
+
+        indice = autodidacta.indice_flujos_por_titulo([r_corta, r_otra, r_rica], "Fase 3 Accionistas")
+        self.assertEqual(indice[0]["titulo"], "Fase 3 Accionistas completa")
+
+        import rutinas as r_mod
+        with tempfile.TemporaryDirectory(dir=r_mod.BASE) as tmp:
+            frame = np.full((240, 320, 3), 220, dtype=np.uint8)
+            with patch.object(r_mod, "DATOS", Path(tmp)):
+                agente.guardar_config_agente({
+                    "prompt_maestro": "PROMPT MAESTRO PERSONALIZADO DE PRUEBA",
+                    "instrucciones_extra": "REGLA FIJA: USA MAYUSCULAS EN SUBCARPETAS",
+                    "calidad_imagen": "rapida",
+                    "temperatura": 0.4,
+                    "herramientas": {"nutrir_flujos_por_titulo": True},
+                })
+                ctx = sk.analizar_solicitud("Fase 3 Accionistas")
+                ctx["indice_flujos_por_titulo"] = indice
+                payload = agente.solicitud_agente(
+                    frame, "Fase 3 Accionistas", "qwen-test",
+                    ["Paso 1: ok"], [], ctx,
+                    [i["titulo"] for i in indice], 5, 40,
+                )
+                self.assertAlmostEqual(payload["temperature"], 0.4)
+                sistema = payload["messages"][0]["content"]
+                self.assertIn("PROMPT MAESTRO PERSONALIZADO DE PRUEBA", sistema)
+                self.assertIn("REGLA FIJA: USA MAYUSCULAS EN SUBCARPETAS", sistema)
+                usuario_txt = payload["messages"][1]["content"][0]["text"]
+                self.assertIn("indice_flujos_por_titulo", usuario_txt)
+                self.assertIn("Fase 3 Accionistas completa", usuario_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

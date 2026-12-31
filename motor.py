@@ -173,14 +173,18 @@ class Sesion:
 
     def grabar(self):
         rutina = Rutina.nueva()
-        anteriores = deque(maxlen=4)
+        anteriores = deque(maxlen=10)
         ultimo = None
+        ultimo_clic_izq = None  # (t, x, y) para fusionar doble clic automáticamente
         en_pantalla = isinstance(self.ventana, win.Pantalla)
         self.avisar("Preparando la grabación", "Espera hasta que aparezca «Grabando».")
-        while len(rutina.pasos) < 100:
+        while len(rutina.pasos) < MAX_PASOS:
             self.revisar()
             try:
-                t, x, y, hwnd, sobre = self.teclas.clics.get_nowait()
+                evento = self.teclas.clics.get_nowait()
+                t, x, y, hwnd, sobre = evento[:5]
+                tipo_clic = evento[5] if len(evento) > 5 else "clic"
+                origen_clic = evento[6] if len(evento) > 6 else "usuario"
             except Empty:
                 if self.teclas.guardar.is_set():
                     break
@@ -190,6 +194,7 @@ class Sesion:
                         break
                     anteriores.clear()
                     ultimo = None
+                    ultimo_clic_izq = None
                     continue
                 inicio = time.monotonic()
                 try:
@@ -201,17 +206,43 @@ class Sesion:
                 anteriores.append((inicio, frame, rect))
                 if not self.teclas.grabando:
                     self.teclas.grabando = True
-                    self.avisar(f"Grabando · {len(rutina.pasos)} clics", "F9 guarda la rutina. Solo se guardan recortes, sin pulsaciones de teclado.")
-                self.dormir(.048)
+                    self.avisar(
+                        f"Grabando · {len(rutina.pasos)} clics",
+                        "Clic izq., doble clic y clic der. · F9 guarda la rutina (hasta 100 pasos).",
+                    )
+                self.dormir(.045)
                 continue
             if en_pantalla:
                 if sobre and not self.ventana.admite_hwnd(sobre):
                     continue
             elif not self._admite_ventana(hwnd) or not self._admite_ventana(sobre):
                 continue
+
+            # Fusión automática de doble clic izquierdo (dos clics en <= 0.36 s y <= 8 px).
+            if (tipo_clic == "clic" and ultimo_clic_izq is not None and rutina.pasos
+                    and rutina.pasos[-1].tipo == "clic"
+                    and (t - ultimo_clic_izq[0]) <= 0.36
+                    and max(abs(x - ultimo_clic_izq[1]), abs(y - ultimo_clic_izq[2])) <= 8):
+                rutina.pasos[-1].tipo = "doble_clic"
+                rutina.pasos[-1].nombre = f"Doble clic {len(rutina.pasos)}"
+                ultimo_clic_izq = None
+                ultimo = t
+                self.avisar(
+                    f"Grabando · {len(rutina.pasos)} clics",
+                    "Doble clic detectado y fusionado · F9 guarda · F12 descarta.",
+                    (rutina.pasos[-1].imagen, rutina.pasos[-1].punto),
+                )
+                continue
+
             previo = next((f for f in reversed(anteriores) if f[0] <= t), None)
-            if not previo or t - previo[0] > (.85 if en_pantalla else .55):
+            if previo is None and anteriores:
+                previo = anteriores[0]
+            if not previo:
                 raise RuntimeError("Captura desactualizada. Repite la grabación más despacio.")
+            if (t - previo[0]) > (3.5 if en_pantalla else 2.5):
+                # Respaldo sin perder la grabación compleja: capturar al vuelo si el buffer quedó viejo.
+                frame_now, rect_now = self.ventana.capturar()
+                previo = (t, frame_now, rect_now)
             _, frame, (ox, oy, ancho, alto) = previo
             if not (0 <= x-ox < ancho and 0 <= y-oy < alto):
                 continue
@@ -219,11 +250,21 @@ class Sesion:
             if vision.sin_detalle(zona):
                 self.avisar("Clic omitido", "Zona sin detalle. Haz clic sobre texto o un icono. F9 guarda lo anterior.")
                 continue
-            espera = .6 if ultimo is None else round(min(5, max(.55, t-ultimo)), 2)
+            espera = .6 if ultimo is None else round(min(5, max(.45, t-ultimo)), 2)
             ultimo = t
-            rutina.pasos.append(Paso(f"Clic {len(rutina.pasos)+1}", zona, punto, espera=espera,
-                                     posicion=(x-ox, y-oy)))
-            self.avisar(f"Grabando · {len(rutina.pasos)} clics", "F9 guarda la rutina. F10 descarta la grabación.", (zona, punto))
+            etiqueta_paso = "Clic derecho" if tipo_clic == "clic_derecho" else "Clic"
+            if origen_clic == "agente":
+                etiqueta_paso += " agente"
+            rutina.pasos.append(Paso(
+                f"{etiqueta_paso} {len(rutina.pasos)+1}", zona, punto,
+                tipo=tipo_clic, espera=espera, posicion=(x-ox, y-oy),
+            ))
+            ultimo_clic_izq = (t, x, y) if tipo_clic == "clic" else None
+            self.avisar(
+                f"Grabando · {len(rutina.pasos)} clics",
+                f"{etiqueta_paso} guardado · F9 guarda la rutina · F12 descarta.",
+                (zona, punto),
+            )
         self.teclas.grabando = False
         self.revisar()
         if not rutina.pasos:
@@ -804,18 +845,37 @@ class Sesion:
     def guiar_agente(self, meta, modelo, limite=0, aprender=False, automatico=True,
                      auto_aumentar=True, destino="", rutinas_disponibles=(), skills_activos=None,
                      autodidacta_activo=True, nombres_archivos=""):
+        cfg_agente = agente.cargar_config_agente()
+        herr_cfg = cfg_agente.get("herramientas") or agente.HERRAMIENTAS_DEFECTO
+        usar_radar = bool(autodidacta_activo and herr_cfg.get("radar_opencv", True))
+        usar_flujos = bool(herr_cfg.get("nutrir_flujos_por_titulo", True))
+        usar_mosaico = bool(autodidacta_activo and herr_cfg.get("enviar_mosaico_visual", True))
+        usar_captura_pagina = bool(herr_cfg.get("captura_pagina", True))
+        usar_archivos = bool(herr_cfg.get("carpetas_y_archivos", True))
+        usar_retorno_tab = bool(herr_cfg.get("retorno_pestanas", True))
+        usar_rutinas_locales = bool(herr_cfg.get("ejecutar_rutinas_locales", True))
+
         contexto = sk.analizar_solicitud(meta, destino, nombres_archivos)
         activos = sk.seleccionar_relevantes(meta, contexto["destino"], skills_activos)
         progreso = sk.cargar_progreso()
         limite_actual = int(limite) if limite and int(limite) > 0 else progreso.limite_actual
         techo = max(limite_actual, 2000 if auto_aumentar else sk.ESCALONES[-1])
-        nombres_rutinas = [r_.nombre for r_ in rutinas_disponibles]
-        mapa_rutinas = {clave(r_.nombre): r_ for r_ in rutinas_disponibles}
+
+        # Ordenar las rutinas por coincidencia de TÍTULO con la meta y riqueza de información.
+        ranking_flujos = autodidacta.puntuar_flujos_para_meta(rutinas_disponibles, meta)
+        rutinas_ordenadas = [info["rutina"] for info in ranking_flujos]
+        nombres_rutinas = [r_.nombre for r_ in rutinas_ordenadas]
+        mapa_rutinas = {clave(r_.nombre): r_ for r_ in rutinas_ordenadas}
+        if usar_flujos and rutinas_ordenadas:
+            contexto["indice_flujos_por_titulo"] = autodidacta.indice_flujos_por_titulo(rutinas_ordenadas, meta)
         etiquetas_skills = ", ".join(s.slug for s in activos[:3]) or "general"
 
-        catalogo = autodidacta.construir_catalogo_visual(rutinas_disponibles) if autodidacta_activo else []
-        inventario = autodidacta.inventario_flujos(rutinas_disponibles, catalogo) if autodidacta_activo else None
-        enviar_mosaico = bool(autodidacta_activo and catalogo)
+        catalogo = autodidacta.construir_catalogo_visual(rutinas_ordenadas) if (usar_radar or usar_mosaico) else []
+        inventario = (
+            autodidacta.inventario_flujos(rutinas_ordenadas, catalogo, meta=meta)
+            if (autodidacta_activo and usar_flujos) else None
+        )
+        enviar_mosaico = bool(usar_mosaico and catalogo)
         filtro_mosaico = ""
 
         registro = entrenamiento.RegistroEntrenamiento(
@@ -865,7 +925,7 @@ class Sesion:
                     titulo_portal_visto = titulo_activo
                 detecciones = (
                     autodidacta.escanear_pantalla_catalogo(frame, catalogo, cancelar=self.revisar)
-                    if catalogo else []
+                    if (usar_radar and catalogo) else []
                 )
                 det_json = autodidacta.detecciones_json(detecciones, frame.shape[1], frame.shape[0])
                 mapa_det = {d.id_control: d for d in detecciones}
@@ -975,21 +1035,26 @@ class Sesion:
                     pasos_ok += 1
                 elif accion.accion == "guardar_dialogo":
                     self.vigilar(False)
-                    try:
-                        ruta_obj = sk.resolver_ruta_guardado(
-                            contexto, sugerido=accion.texto, indice=guardados_count
-                        )
-                        ok_g, obs = self.guardar_en_dialogo_windows(ruta_obj, titulo)
-                        if ok_g:
-                            guardados_count += 1
-                            verificado_destino = True
-                            sk.registrar_guardado_en_contexto(contexto, ruta_obj)
-                            obs += self._auto_volver_si_pestana_extra(catalogo, titulo, titulo_portal_visto)
-                        else:
-                            advertencia = obs
-                    except (ValueError, OSError, RuntimeError) as exc:
-                        obs = f"Error al guardar en diálogo: {exc}"
+                    if not usar_archivos:
+                        obs = "La herramienta de carpetas y guardado de archivos está desactivada en Prompt y Herramientas."
                         advertencia = obs
+                    else:
+                        try:
+                            ruta_obj = sk.resolver_ruta_guardado(
+                                contexto, sugerido=accion.texto, indice=guardados_count
+                            )
+                            ok_g, obs = self.guardar_en_dialogo_windows(ruta_obj, titulo)
+                            if ok_g:
+                                guardados_count += 1
+                                verificado_destino = True
+                                sk.registrar_guardado_en_contexto(contexto, ruta_obj)
+                                if usar_retorno_tab:
+                                    obs += self._auto_volver_si_pestana_extra(catalogo, titulo, titulo_portal_visto)
+                            else:
+                                advertencia = obs
+                        except (ValueError, OSError, RuntimeError) as exc:
+                            obs = f"Error al guardar en diálogo: {exc}"
+                            advertencia = obs
                     self.avisar(titulo, obs[:95])
                     historial.append(f"Paso {paso_num}: guardar_dialogo -> {obs}")
                     pasos_ok += 1
@@ -997,60 +1062,72 @@ class Sesion:
                     self.vigilar(False)
                     nombre_sk = clave(accion.skill).replace(" ", "_")
                     if nombre_sk in ("guardar_en_dialogo", "guardar_dialogo"):
-                        try:
-                            sub_dlg = str(accion.parametros.get("subcarpeta") or "").strip()
-                            if sub_dlg:
-                                sk.subcarpeta_en_contexto(contexto, subcarpeta=sub_dlg, crear=True, activar=True)
-                            sug = str(accion.parametros.get("ruta") or accion.parametros.get("nombre") or accion.texto or "")
-                            ruta_obj = sk.resolver_ruta_guardado(contexto, sugerido=sug, indice=guardados_count)
-                            ok_g, obs = self.guardar_en_dialogo_windows(ruta_obj, titulo)
-                            if ok_g:
-                                guardados_count += 1
-                                verificado_destino = True
-                                sk.registrar_guardado_en_contexto(contexto, ruta_obj)
-                                obs += self._auto_volver_si_pestana_extra(catalogo, titulo, titulo_portal_visto)
-                            else:
+                        if not usar_archivos:
+                            obs = "La herramienta de carpetas y guardado está desactivada en Prompt y Herramientas."
+                            advertencia = obs
+                        else:
+                            try:
+                                sub_dlg = str(accion.parametros.get("subcarpeta") or "").strip()
+                                if sub_dlg:
+                                    sk.subcarpeta_en_contexto(contexto, subcarpeta=sub_dlg, crear=True, activar=True)
+                                sug = str(accion.parametros.get("ruta") or accion.parametros.get("nombre") or accion.texto or "")
+                                ruta_obj = sk.resolver_ruta_guardado(contexto, sugerido=sug, indice=guardados_count)
+                                ok_g, obs = self.guardar_en_dialogo_windows(ruta_obj, titulo)
+                                if ok_g:
+                                    guardados_count += 1
+                                    verificado_destino = True
+                                    sk.registrar_guardado_en_contexto(contexto, ruta_obj)
+                                    if usar_retorno_tab:
+                                        obs += self._auto_volver_si_pestana_extra(catalogo, titulo, titulo_portal_visto)
+                                else:
+                                    advertencia = obs
+                            except (ValueError, OSError, RuntimeError) as exc:
+                                obs = f"Error en guardar_en_dialogo: {exc}"
                                 advertencia = obs
-                        except (ValueError, OSError, RuntimeError) as exc:
-                            obs = f"Error en guardar_en_dialogo: {exc}"
-                            advertencia = obs
                     elif nombre_sk in ("volver_pestana_portal", "regresar_portal", "cerrar_pestana_pdf", "volver_portal"):
-                        try:
-                            _, obs = self.volver_a_pestana_portal(catalogo, titulo, titulo_portal_visto)
-                        except RuntimeError as exc:
-                            obs = f"Error al volver al portal: {exc}"
-                            advertencia = obs
+                        if not usar_retorno_tab:
+                            obs = "El retorno automático de pestañas está desactivado en Prompt y Herramientas."
+                        else:
+                            try:
+                                _, obs = self.volver_a_pestana_portal(catalogo, titulo, titulo_portal_visto)
+                            except RuntimeError as exc:
+                                obs = f"Error al volver al portal: {exc}"
+                                advertencia = obs
                     elif nombre_sk in ("guardar_captura", "capturar_pagina", "captura_pagina", "screenshot"):
-                        try:
-                            sub_cap = str(accion.parametros.get("subcarpeta") or "").strip()
-                            if sub_cap:
-                                sk.subcarpeta_en_contexto(contexto, subcarpeta=sub_cap, crear=True, activar=True)
-                            sug_cap = str(
-                                accion.parametros.get("ruta")
-                                or accion.parametros.get("nombre")
-                                or f"CAPTURA_{contexto.get('ruc') or 'pagina'}.png"
-                            )
-                            sc_raw = accion.parametros.get("scroll_completo", True)
-                            sc_bool = (
-                                sc_raw.strip().lower() not in ("false", "0", "no")
-                                if isinstance(sc_raw, str) else bool(sc_raw)
-                            )
-                            caja_cap = accion.parametros.get("caja")
-                            ruta_cap = sk.resolver_ruta_guardado(
-                                contexto, sugerido=sug_cap, extension_defecto=".png",
-                            )
-                            p_cap, cw, ch, tramos, tam_cap = self.capturar_pagina_completa(
-                                ruta_cap, titulo, caja_norm=caja_cap, scroll_completo=sc_bool,
-                            )
-                            verificado_destino = True
-                            sk.registrar_guardado_en_contexto(contexto, p_cap)
-                            obs = (
-                                f"Captura de página guardada en {p_cap} "
-                                f"({cw}×{ch} px, {tramos} tramo(s), {tam_cap:,} bytes)."
-                            )
-                        except (ValueError, OSError, RuntimeError) as exc:
-                            obs = f"Error al guardar captura de página: {exc}"
+                        if not usar_captura_pagina:
+                            obs = "La captura de página web está desactivada en Prompt y Herramientas."
                             advertencia = obs
+                        else:
+                            try:
+                                sub_cap = str(accion.parametros.get("subcarpeta") or "").strip()
+                                if sub_cap:
+                                    sk.subcarpeta_en_contexto(contexto, subcarpeta=sub_cap, crear=True, activar=True)
+                                sug_cap = str(
+                                    accion.parametros.get("ruta")
+                                    or accion.parametros.get("nombre")
+                                    or f"CAPTURA_{contexto.get('ruc') or 'pagina'}.png"
+                                )
+                                sc_raw = accion.parametros.get("scroll_completo", True)
+                                sc_bool = (
+                                    sc_raw.strip().lower() not in ("false", "0", "no")
+                                    if isinstance(sc_raw, str) else bool(sc_raw)
+                                )
+                                caja_cap = accion.parametros.get("caja")
+                                ruta_cap = sk.resolver_ruta_guardado(
+                                    contexto, sugerido=sug_cap, extension_defecto=".png",
+                                )
+                                p_cap, cw, ch, tramos, tam_cap = self.capturar_pagina_completa(
+                                    ruta_cap, titulo, caja_norm=caja_cap, scroll_completo=sc_bool,
+                                )
+                                verificado_destino = True
+                                sk.registrar_guardado_en_contexto(contexto, p_cap)
+                                obs = (
+                                    f"Captura de página guardada en {p_cap} "
+                                    f"({cw}×{ch} px, {tramos} tramo(s), {tam_cap:,} bytes)."
+                                )
+                            except (ValueError, OSError, RuntimeError) as exc:
+                                obs = f"Error al guardar captura de página: {exc}"
+                                advertencia = obs
                     elif nombre_sk in ("autocompletar", "ingresar_ruc"):
                         valor_ruc = str(accion.parametros.get("ruc") or accion.parametros.get("valor") or contexto.get("ruc") or accion.texto)
                         pt_obj, _ = self._resolver_punto_agente(frame, accion, detecciones, mapa_det, autodidacta_activo)
@@ -1127,19 +1204,22 @@ class Sesion:
                         except (ValueError, OSError) as exc:
                             obs = f"No se pudo guardar el skill: {exc}"
                     elif nombre_sk == "ejecutar_rutina":
-                        objetivo_r = str(accion.parametros.get("nombre") or accion.parametros.get("rutina")
-                                         or accion.parametros.get("valor") or "")
-                        rutina_obj = mapa_rutinas.get(clave(objetivo_r))
-                        if rutina_obj is None:
-                            for s in activos:
-                                if s.rutina and clave(s.rutina) in mapa_rutinas:
-                                    rutina_obj = mapa_rutinas[clave(s.rutina)]
-                                    break
-                        if rutina_obj is None:
-                            obs = f"No se encontró la rutina «{objetivo_r}»."
+                        if not usar_rutinas_locales:
+                            obs = "La ejecución de rutinas grabadas está desactivada en Prompt y Herramientas."
                         else:
-                            self.avisar(titulo, f"Skill rutina · ejecutando «{rutina_obj.nombre}»…")
-                            obs = self.reproducir(rutina_obj, automatico=automatico, ruc=contexto["ruc"], aprender=False)
+                            objetivo_r = str(accion.parametros.get("nombre") or accion.parametros.get("rutina")
+                                             or accion.parametros.get("valor") or "")
+                            rutina_obj = mapa_rutinas.get(clave(objetivo_r))
+                            if rutina_obj is None:
+                                for s in activos:
+                                    if s.rutina and clave(s.rutina) in mapa_rutinas:
+                                        rutina_obj = mapa_rutinas[clave(s.rutina)]
+                                        break
+                            if rutina_obj is None:
+                                obs = f"No se encontró la rutina «{objetivo_r}»."
+                            else:
+                                self.avisar(titulo, f"Skill rutina · ejecutando «{rutina_obj.nombre}»…")
+                                obs = self.reproducir(rutina_obj, automatico=automatico, ruc=contexto["ruc"], aprender=False)
                     else:
                         try:
                             res_sk = sk.ejecutar_herramienta(accion.skill, accion.parametros, contexto)

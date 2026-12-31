@@ -181,11 +181,92 @@ def detecciones_json(detecciones, ancho, alto):
     return salida
 
 
-def inventario_flujos(rutinas_disponibles, catalogo):
-    """Resume dinámicamente las rutinas disponibles enlazando cada paso visual a su ID F1..Fn."""
+_STOPWORDS_FLUJO = {
+    "de", "la", "el", "por", "en", "los", "las", "un", "una", "con", "para",
+    "del", "al", "que", "se", "como", "mas", "más", "sin", "mi", "tu", "su",
+}
+
+
+def _tokens_utiles(texto):
+    limpio = r.clave(texto or "")
+    return [t for t in limpio.split() if len(t) >= 2 and t not in _STOPWORDS_FLUJO]
+
+
+def puntuar_flujos_para_meta(rutinas_disponibles, meta=""):
+    """Ordena y califica las rutinas por coincidencia de TÍTULO, objetivo y riqueza de pasos."""
+    meta_k = r.clave(meta or "")
+    tokens_meta = set(_tokens_utiles(meta))
+    evaluados = []
+    for idx_orig, rut in enumerate(rutinas_disponibles or ()):
+        pasos = list(getattr(rut, "pasos", ()))
+        total_pasos = len(pasos)
+        visuales = sum(1 for p in pasos if getattr(p, "imagen", None) is not None)
+        tipos_unicos = len({getattr(p, "tipo", "clic") for p in pasos})
+        tiene_obj = 1 if (getattr(rut, "objetivo", "") or "").strip() else 0
+        riqueza = total_pasos * 2 + visuales * 2 + tipos_unicos * 3 + tiene_obj * 4
+
+        titulo_k = r.clave(rut.nombre or "")
+        obj_k = r.clave(rut.objetivo or "")
+        tokens_tit = _tokens_utiles(rut.nombre)
+        tokens_obj = _tokens_utiles(rut.objetivo)
+
+        score_titulo = 0
+        if titulo_k and meta_k and titulo_k in meta_k:
+            score_titulo += 30
+        for tok in tokens_tit:
+            if tok in tokens_meta:
+                score_titulo += 15
+            elif meta_k and tok in meta_k:
+                score_titulo += 8
+
+        score_obj = sum(7 for tok in tokens_obj if tok in tokens_meta)
+        nombres_pasos_k = " ".join(r.clave(p.nombre) for p in pasos[:30])
+        score_pasos = sum(3 for tok in tokens_meta if len(tok) >= 4 and tok in nombres_pasos_k)
+
+        puntaje_total = score_titulo + score_obj + score_pasos + min(40, riqueza)
+        evaluados.append({
+            "rutina": rut,
+            "orden_original": idx_orig,
+            "titulo": rut.nombre,
+            "objetivo": (rut.objetivo or "")[:160],
+            "total_pasos": total_pasos,
+            "pasos_visuales": visuales,
+            "riqueza": riqueza,
+            "score_titulo": score_titulo,
+            "puntaje_total": puntaje_total,
+        })
+
+    evaluados.sort(key=lambda d: (-d["puntaje_total"], -d["riqueza"], d["orden_original"]))
+    return evaluados
+
+
+def indice_flujos_por_titulo(rutinas_disponibles, meta="", max_items=25):
+    """Resumen ligero enviado en CADA turno para que la IA elija flujos por título y riqueza."""
+    ranking = puntuar_flujos_para_meta(rutinas_disponibles, meta)[:max_items]
+    salida = []
+    for pos, info in enumerate(ranking):
+        pasos = getattr(info["rutina"], "pasos", ())
+        vista_pasos = " -> ".join(p.nombre[:26] for p in pasos[:6])
+        if len(pasos) > 6:
+            vista_pasos += f" (+{len(pasos) - 6} más)"
+        salida.append({
+            "titulo": info["titulo"][:75],
+            "objetivo": info["objetivo"],
+            "pasos": info["total_pasos"],
+            "riqueza_info": info["riqueza"],
+            "afinidad_titulo": info["score_titulo"],
+            "prioritario": pos < 3 and info["total_pasos"] > 0,
+            "resumen_secuencia": vista_pasos,
+        })
+    return salida
+
+
+def inventario_flujos(rutinas_disponibles, catalogo, meta=""):
+    """Resume dinámicamente las rutinas (ordenadas por título y riqueza) enlazando cada imagen a F1..Fn."""
     mapa_firmas = {item["firma"]: item["id"] for item in catalogo}
+    ordenadas = [info["rutina"] for info in puntuar_flujos_para_meta(rutinas_disponibles, meta)]
     resumen = []
-    for rut in rutinas_disponibles or ():
+    for rut in ordenadas:
         pasos_info = []
         for idx, p in enumerate(getattr(rut, "pasos", ()), 1):
             fila = {

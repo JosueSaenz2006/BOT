@@ -139,6 +139,13 @@ class Panel(Navegacion):
         self.agente_escritorio = tk.BooleanVar(value=True)
         self.consentir = tk.BooleanVar()
         self.aprender_ia = tk.BooleanVar(value=True)
+        self.cfg_agente = agente.cargar_config_agente()
+        self.calidad_ia = tk.StringVar(value=self.cfg_agente["calidad_imagen"])
+        self.temperatura_ia = tk.StringVar(value=f"{self.cfg_agente['temperatura']:g}")
+        self.herramientas_ia = {
+            k: tk.BooleanVar(value=bool(self.cfg_agente["herramientas"].get(k, v)))
+            for k, v in agente.HERRAMIENTAS_DEFECTO.items()
+        }
         self.retorno_captura = None
         self._arrastre_fila = None
         self._marca_arrastre = None
@@ -168,6 +175,7 @@ class Panel(Navegacion):
         self.rutinas_ui()
         self.ia_ui()
         self.skills_ui()
+        self.prompt_ui()
         self.atajos_movilidad()
         self.soltar = win.SoltarArchivos(root, lambda rutas: self.eventos.put(("archivos", rutas)))
         self.tab(0)
@@ -211,9 +219,9 @@ class Panel(Navegacion):
         etiqueta(cab, "Vision", 25, LETRA, True).pack(side="left", padx=(px(12), 0))
         etiqueta(cab, " Bot", 25, MENTA, True).pack(side="left")
         self.tabs = []
-        for i, t in enumerate(("Rutinas", "Agente IA", "Skills")):
+        for i, t in enumerate(("Rutinas", "Agente IA", "Skills", "Prompt y Herramientas")):
             b = etiqueta(cab, t, 15, SUAVE, True, cursor="hand2")
-            b.pack(side="left", padx=(px(42 if i == 0 else 28), 0))
+            b.pack(side="left", padx=(px(34 if i == 0 else 22), 0))
             b.bind("<Button-1>", lambda _, n=i: self.tab(n))
             self.tabs.append(b)
         self.gpu = etiqueta(cab, "Comprobando OpenCL…", 13, SUAVE)
@@ -235,7 +243,7 @@ class Panel(Navegacion):
         self.estado_ui.config(text=texto, fg=color)
 
     def tab(self, n):
-        vistas = (self.vista, self.ia, self.skills_vista)
+        vistas = (self.vista, self.ia, self.skills_vista, self.prompt_vista)
         for i, cont in enumerate(vistas):
             cont.pack_forget()
             self.tabs[i].config(fg=MENTA if i == n else SUAVE)
@@ -246,6 +254,8 @@ class Panel(Navegacion):
                 self.conectar()
         if n == 2:
             self.refrescar_skills_ui()
+        if n == 3:
+            self.refrescar_ranking_flujos_ui()
 
     def rutinas_ui(self):
         self.vista = bloque(self.cuerpo, FONDO)
@@ -912,6 +922,7 @@ class Panel(Navegacion):
         bar.pack(fill="x", pady=(0, px(8)))
         etiqueta(bar, "Agente autónomo con Skills", 21, LETRA, True).pack(side="left")
         boton(bar, "Comprobar conexión", self.conectar, tam=12, padx=11, pady=5).pack(side="right")
+        boton(bar, "⚙ Prompt", lambda: self.tab(3), tam=12, padx=10, pady=5).pack(side="right", padx=(0, px(8)))
         boton(bar, "📂 Entrenamiento", self.abrir_entrenamiento, tam=12, padx=10, pady=5).pack(side="right", padx=(0, px(8)))
         boton(bar, "Skills", lambda: self.tab(2), tam=12, padx=11, pady=5).pack(side="right", padx=(0, px(8)))
         panel = bloque(self.ia, borde=True)
@@ -1268,6 +1279,173 @@ class Panel(Navegacion):
 
         self.informar("Quitar Skill", f"¿Eliminar el skill «{s.nombre}» de skills/?", confirmar, "Quitar")
 
+    def prompt_ui(self):
+        self.prompt_vista = bloque(self.cuerpo, FONDO)
+        bar = bloque(self.prompt_vista, FONDO)
+        bar.pack(fill="x", pady=(0, px(8)))
+        etiqueta(bar, "Prompt Maestro y Herramientas IA", 20, LETRA, True).pack(side="left")
+        boton(bar, "💾  Guardar cambios", self.guardar_prompt_ui, True, 12, padx=12, pady=5).pack(side="right")
+        boton(bar, "↺  Restaurar original", self.restaurar_prompt_ui, tam=12, padx=10, pady=5).pack(
+            side="right", padx=(0, px(8)))
+        boton(bar, "Flujos visibles IA", self.abrir_gestor_rutinas, tam=12, padx=10, pady=5).pack(
+            side="right", padx=(0, px(8)))
+
+        izq = bloque(self.prompt_vista, borde=True)
+        izq.pack(side="left", fill="both", expand=True, padx=(0, px(15)))
+        a = bloque(izq)
+        a.pack(fill="both", expand=True, padx=px(16), pady=px(10))
+
+        cab_pm = bloque(a)
+        cab_pm.pack(fill="x")
+        etiqueta(cab_pm, "Prompt Maestro del Agente", 15, LETRA, True).pack(side="left")
+        etiqueta(cab_pm, "Instrucción base enviada a Qwen/Colab", 11, SUAVE).pack(side="right")
+
+        marco_pm = bloque(a, FONDO, borde=True)
+        marco_pm.pack(fill="both", expand=True, pady=(px(4), px(7)))
+        sc_pm = ttk.Scrollbar(marco_pm, orient="vertical")
+        self.txt_prompt_maestro = tk.Text(
+            marco_pm, height=9, bg=FONDO, fg=LETRA, padx=px(10), pady=px(7),
+            wrap="word", insertbackground=MENTA, font=fuente(12), relief="flat",
+            yscrollcommand=sc_pm.set,
+        )
+        sc_pm.config(command=self.txt_prompt_maestro.yview)
+        sc_pm.pack(side="right", fill="y")
+        self.txt_prompt_maestro.pack(side="left", fill="both", expand=True)
+        self.txt_prompt_maestro.insert("1.0", self.cfg_agente["prompt_maestro"])
+
+        etiqueta(a, "Reglas o instrucciones extra fijas (se suman en cada sesión)", 13, LETRA, True).pack(anchor="w")
+        etiqueta(a, "Ej.: Prioriza los flujos con más pasos, nombra todo en MAYÚSCULAS o verifica siempre cada PDF.",
+                 11, SUAVE).pack(anchor="w", pady=(px(1), px(3)))
+        self.txt_instrucciones_extra = tk.Text(
+            a, height=3, bg=FONDO, fg=LETRA, padx=px(10), pady=px(6),
+            wrap="word", insertbackground=MENTA, font=fuente(12), relief="flat",
+            highlightthickness=1, highlightbackground=LINEA, highlightcolor=MENTA,
+        )
+        self.txt_instrucciones_extra.pack(fill="x")
+        if self.cfg_agente["instrucciones_extra"]:
+            self.txt_instrucciones_extra.insert("1.0", self.cfg_agente["instrucciones_extra"])
+
+        der = bloque(self.prompt_vista, borde=True, width=px(385))
+        der.pack(side="right", fill="y")
+        der.pack_propagate(False)
+        b = bloque(der)
+        b.pack(fill="both", expand=True, padx=px(16), pady=px(10))
+
+        etiqueta(b, "Visión y Herramientas", 15, LETRA, True).pack(anchor="w")
+        fila_cfg = bloque(b)
+        fila_cfg.pack(fill="x", pady=(px(5), px(6)))
+        etiqueta(fila_cfg, "Nitidez", 12, SUAVE, True).pack(side="left", padx=(0, px(5)))
+        cb_cal = ttk.Combobox(
+            fila_cfg, state="readonly", textvariable=self.calidad_ia,
+            values=("rapida", "equilibrada", "alta"), font=fuente(11), width=11,
+        )
+        cb_cal.pack(side="left")
+        cb_cal.bind("<<ComboboxSelected>>", lambda _: self.guardar_prompt_ui(silencioso=True))
+        cb_tmp = ttk.Combobox(
+            fila_cfg, state="readonly", textvariable=self.temperatura_ia,
+            values=("0.1", "0.2", "0.4", "0.6", "0.8"), font=fuente(11), width=5,
+        )
+        cb_tmp.pack(side="right")
+        cb_tmp.bind("<<ComboboxSelected>>", lambda _: self.guardar_prompt_ui(silencioso=True))
+        etiqueta(fila_cfg, "Temp.", 12, SUAVE, True).pack(side="right", padx=(0, px(5)))
+
+        opciones_herr = (
+            ("nutrir_flujos_por_titulo", "Nutrir IA con flujos por Título y riqueza"),
+            ("enviar_mosaico_visual", "Enviar mosaico visual de controles (turno 1)"),
+            ("radar_opencv", "Radar OpenCV activo sobre cada captura"),
+            ("captura_pagina", "Captura limpia de página web con scroll"),
+            ("carpetas_y_archivos", "Crear subcarpetas y guardar en Windows"),
+            ("retorno_pestanas", "Cerrar pestaña PDF extra y volver al portal"),
+            ("ejecutar_rutinas_locales", "Permitir ejecutar rutinas grabadas"),
+        )
+        for clave_h, etiqueta_h in opciones_herr:
+            chk = check(b, etiqueta_h, self.herramientas_ia[clave_h])
+            chk.config(font=fuente(12), pady=0,
+                       command=lambda: self.guardar_prompt_ui(silencioso=True))
+            chk.pack(fill="x", pady=0)
+
+        cab_rk = bloque(b)
+        cab_rk.pack(fill="x", pady=(px(7), px(3)))
+        etiqueta(cab_rk, "Flujos enviados a la IA (Título + Riqueza)", 12, LETRA, True).pack(side="left")
+        boton(cab_rk, "↻", self.refrescar_ranking_flujos_ui, tam=11, padx=7, pady=1).pack(side="right")
+
+        self.txt_ranking_flujos = tk.Text(
+            b, height=5, bg=FONDO, fg=SUAVE, padx=px(8), pady=px(5),
+            wrap="word", font=fuente(11), relief="flat", state="disabled",
+            highlightthickness=1, highlightbackground=LINEA,
+        )
+        self.txt_ranking_flujos.pack(fill="both", expand=True)
+
+    def guardar_prompt_ui(self, silencioso=False):
+        pm = self.txt_prompt_maestro.get("1.0", "end").strip()
+        extra = self.txt_instrucciones_extra.get("1.0", "end").strip()
+        try:
+            temp = float(self.temperatura_ia.get())
+        except ValueError:
+            temp = 0.2
+        nuevo = {
+            "prompt_maestro": pm or agente.REGLAS_AGENTE,
+            "instrucciones_extra": extra,
+            "calidad_imagen": self.calidad_ia.get(),
+            "temperatura": temp,
+            "herramientas": {k: bool(v.get()) for k, v in self.herramientas_ia.items()},
+        }
+        try:
+            self.cfg_agente = agente.guardar_config_agente(nuevo)
+        except OSError as exc:
+            if not silencioso:
+                self.informar("No se pudo guardar", str(exc)[:300])
+            return
+        self.refrescar_ranking_flujos_ui()
+        if not silencioso:
+            self.estado("Prompt Maestro y herramientas guardados · Listos para el Agente IA.")
+
+    def restaurar_prompt_ui(self):
+        def confirmar():
+            try:
+                self.cfg_agente = agente.restaurar_config_agente()
+            except OSError as exc:
+                return self.informar("No se pudo restaurar", str(exc)[:300])
+            self.txt_prompt_maestro.delete("1.0", "end")
+            self.txt_prompt_maestro.insert("1.0", self.cfg_agente["prompt_maestro"])
+            self.txt_instrucciones_extra.delete("1.0", "end")
+            self.calidad_ia.set(self.cfg_agente["calidad_imagen"])
+            self.temperatura_ia.set(f"{self.cfg_agente['temperatura']:g}")
+            for k, var in self.herramientas_ia.items():
+                var.set(bool(self.cfg_agente["herramientas"].get(k, True)))
+            self.refrescar_ranking_flujos_ui()
+            self.estado("Prompt Maestro y herramientas restaurados a los valores originales.")
+
+        self.informar(
+            "Restaurar Prompt Maestro",
+            "¿Volver al Prompt Maestro original y reactivar todas las herramientas por defecto?",
+            confirmar,
+            "Restaurar",
+        )
+
+    def refrescar_ranking_flujos_ui(self):
+        if not hasattr(self, "txt_ranking_flujos"):
+            return
+        meta_actual = self.meta.get("1.0", "end").strip() if hasattr(self, "meta") else ""
+        visibles = self.rutinas_para_ia()
+        ranking = autodidacta.puntuar_flujos_para_meta(visibles, meta_actual)
+        if not self.herramientas_ia["nutrir_flujos_por_titulo"].get():
+            lineas = ["Nutrición de flujos desactivada en las casillas de arriba."]
+        elif not ranking:
+            lineas = ["No hay rutinas marcadas como visibles para la IA. Pulsa «Flujos visibles IA»."]
+        else:
+            lineas = []
+            for pos, info in enumerate(ranking[:15], 1):
+                tag = f"★ match título +{info['score_titulo']}" if info["score_titulo"] else f"riqueza {info['riqueza']}"
+                lineas.append(
+                    f"{pos}. {info['titulo']} · {info['total_pasos']} pasos "
+                    f"({info['pasos_visuales']} img) · {tag}"
+                )
+        self.txt_ranking_flujos.config(state="normal")
+        self.txt_ranking_flujos.delete("1.0", "end")
+        self.txt_ranking_flujos.insert("1.0", "\n".join(lineas))
+        self.txt_ranking_flujos.config(state="disabled")
+
     def conectar(self):
         if self.conectando:
             return
@@ -1294,6 +1472,7 @@ class Panel(Navegacion):
         threading.Thread(target=comprobar, daemon=True).start()
 
     def pedir(self):
+        self.guardar_prompt_ui(silencioso=True)
         meta = self.meta.get("1.0", "end").strip()
         if not 1 <= len(meta) <= 1200:
             return self.estado("Escribe un objetivo de hasta 1200 caracteres.", ORO)
@@ -1458,7 +1637,25 @@ class Panel(Navegacion):
         if isinstance(res, Rutina):
             self.rutinas.append(res)
             self.elegir(len(self.rutinas)-1)
-            self.estado("Grabación guardada. Revisa los recortes antes de reproducir.")
+            self.estado("Grabación guardada. Ponle un título claro para que la IA sepa cuándo usar este flujo.")
+            if modo == "grabar":
+                def guardar_titulo(nombre):
+                    r = self.borrador()
+                    r.nombre = nombre
+                    if not r.objetivo.strip():
+                        r.objetivo = nombre
+                    self.guardar_cambio(r, self.indice)
+                    self.refrescar_ranking_flujos_ui()
+                    self.estado(f"Flujo «{r.nombre}» ({len(r.pasos)} pasos) listo para nutrir a la IA.")
+
+                self.informar(
+                    "Título del flujo grabado",
+                    "Ponle un título descriptivo (ej. «Fase 3 Accionistas» o «Guardar PDF portal») "
+                    "para que la IA sepa cuándo usar este flujo:",
+                    guardar_titulo,
+                    "Guardar título",
+                    inicial=res.nombre,
+                )
         elif isinstance(res, Exception):
             if modo == "rutina" and indice is not None:
                 self.mostrar_fila(indice)
